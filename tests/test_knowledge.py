@@ -1,0 +1,87 @@
+"""知识库入库测试:解析、去重、切分(全离线)。"""
+import asyncio
+import io
+
+import pytest
+
+from app.knowledge import (
+    KnowledgeService,
+    UnsupportedFileTypeError,
+    build_splitter,
+    extract_text,
+)
+
+
+@pytest.fixture
+def knowledge_service(tmp_settings, vector_store, session_factory):
+    return KnowledgeService(
+        vector_store=vector_store,
+        splitter=build_splitter(
+            tmp_settings.chunk_size,
+            tmp_settings.chunk_overlap,
+            tmp_settings.separators,
+        ),
+        session_factory=session_factory,
+        max_split_chars=tmp_settings.max_split_chars,
+    )
+
+
+def _ingest(svc, filename, content: bytes):
+    return asyncio.run(svc.ingest(filename, content))
+
+
+def test_ingest_created(knowledge_service, vector_store):
+    result = _ingest(
+        knowledge_service, "测试.txt", "这是知识库文档内容".encode("utf-8")
+    )
+    assert result.status == "created"
+    assert result.chunk_count == 1  # 短文本不切分
+    assert vector_store._collection.count() == 1
+
+
+def test_ingest_duplicate(knowledge_service, vector_store):
+    content = "这是知识库文档内容".encode("utf-8")
+    first = _ingest(knowledge_service, "测试.txt", content)
+    assert first.status == "created"
+
+    second = _ingest(knowledge_service, "换个名字.txt", content)
+    assert second.status == "duplicate"
+    assert second.message == "[Repeat] 内容已存在知识库"
+    assert vector_store._collection.count() == 1  # 未重复入库
+
+
+def test_ingest_large_text_splits(knowledge_service):
+    long_text = "这是知识库文档内容。" * 120  # 1200 字,超过 max_split_chars=1000
+    result = _ingest(knowledge_service, "长文档.txt", long_text.encode("utf-8"))
+    assert result.status == "created"
+    assert result.chunk_count > 1
+
+
+def test_unsupported_extension():
+    with pytest.raises(UnsupportedFileTypeError):
+        extract_text("数据.xyz", b"whatever")
+
+
+def test_pdf_extract_does_not_crash():
+    from pypdf import PdfWriter
+
+    writer = PdfWriter()
+    writer.add_blank_page(width=200, height=200)
+    buf = io.BytesIO()
+    writer.write(buf)
+    text = extract_text("空白.pdf", buf.getvalue())
+    assert isinstance(text, str)  # 空白页无文本,返回空串但不报错
+
+
+def test_docx_extract_roundtrip():
+    from docx import Document
+
+    doc = Document()
+    doc.add_paragraph("中文段落一")
+    doc.add_paragraph("中文段落二")
+    buf = io.BytesIO()
+    doc.save(buf)
+
+    text = extract_text("示例.docx", buf.getvalue())
+    assert "中文段落一" in text
+    assert "中文段落二" in text

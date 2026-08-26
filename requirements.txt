@@ -1,0 +1,42 @@
+# ===== LangChain 1.x 核心(已实测验证 API)=====
+langchain-core==1.6.0
+langchain-chroma==1.1.0
+langchain-text-splitters==1.1.2
+langchain-openai==1.6.0
+# 注意:langchain-community 已官方停维护(sunset),本项目不再使用
+
+# ===== LangGraph:多轮对话状态图 + SQLite 检查点持久化 =====
+langgraph==1.2.11
+langgraph-checkpoint-sqlite==3.1.1
+aiosqlite==0.22.1
+
+# ===== LLM SDK =====
+openai==2.50.0
+tiktoken==0.14.0
+
+# ===== 向量库 / 数据库 =====
+chromadb==1.5.9
+SQLAlchemy==2.0.52
+
+# ===== Web =====
+fastapi==0.141.1
+uvicorn==0.52.4
+streamlit==1.62.0
+httpx==0.28.1
+python-multipart==0.0.32
+
+# ===== 配置 / 日志 / 重试 =====
+pydantic==2.13.4
+pydantic-settings==2.15.0
+python-dotenv==1.2.2
+loguru==0.7.3
+tenacity==9.1.4
+
+# ===== 文档解析 =====
+pypdf==6.16.2
+python-docx==1.2.0
+
+# ===== 测试 =====
+pytest==9.1.1
+pytest-asyncio==1.4.0
+httpx2==2.12.0
