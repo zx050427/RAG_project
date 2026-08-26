@@ -108,6 +108,11 @@ curl -N -X POST http://127.0.0.1:8000/api/v1/chat/stream \
 - **安全**: 可选 X-API-Key 中间件(纯 ASGI,兼容流式),上传 10MB 上限
 - **测试**: pytest 全离线(FakeEmbeddings / FakeListChatModel),不烧真实 API 额度
 
+## 学习指南
+
+想完全看懂整个项目?按顺序读 [docs/学习指南.md](docs/学习指南.md):
+心智模型 → 8 步阅读顺序 → 核心概念速查 → 8 个动手实验 → 踩坑复盘 → 自测题。
+
 ## 运行测试
 
 ```bash
