@@ -13,8 +13,6 @@
 - **🧪 100%测试覆盖**: 33项全离线测试，核心功能全覆盖，节省API成本
 - **🐳 一键部署**: Docker + docker-compose，支持生产环境部署
 
-## 技术架构
-
 ## 架构
 
 ```
@@ -47,7 +45,13 @@ pip install -r requirements.txt
 (创建地址: https://platform.deepseek.com/ ):
 
 ```
-DASHSCOPE_API_KEY=sk-你的密钥
+CHAT_API_KEY=sk-你的DeepSeekKey
+CHAT_BASE_URL=https://api.deepseek.com
+CHAT_MODEL_NAME=deepseek-v4-flash
+
+# 嵌入模型继续使用阿里云百炼
+DASHSCOPE_API_KEY=sk-你的百炼Key
+DASHSCOPE_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1
 ```
 
 可选:`API_KEY=xxx` 启用 API 访问控制(所有请求需带 `X-API-Key` 头)。
@@ -116,7 +120,7 @@ curl -N -X POST http://127.0.0.1:8000/api/v1/chat/stream \
 ## 学习指南
 
 想完全看懂整个项目?按顺序读 [docs/学习指南.md](docs/学习指南.md):
-心智模型 → 8 步阅读顺序 → 核心概念速查 → 8 个动手实验 → 踩坑复盘 → 自测题。
+心智模型 → 10 步阅读顺序 → 核心概念速查 → 12 个动手实验 → 踩坑复盘 → 自测题。
 
 ## 运行测试
 
@@ -161,7 +165,7 @@ logs/           # 运行时日志(gitignore)
 ## 📚 学习资源
 
 - 📖 [详细技术亮点](PROJECT_HIGHLIGHTS.md) - 简历级技术要点总结
-- 📖 [学习指南](docs/学习指南.md) - 8步阅读顺序 + 动手实验 + 踩坑复盘
+- 📖 [学习指南](docs/学习指南.md) - 10步阅读顺序 + 动手实验 + 踩坑复盘
 - 📖 [API文档](http://127.0.0.1:8000/docs) - Swagger交互式文档
 
 ## 🚀 扩展方向
