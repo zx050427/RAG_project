@@ -15,7 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.db import DocumentHash
-from app.schemas import IngestResult
+from app.schemas import DocumentInfo, IngestResult
 
 SUPPORTED_EXTENSIONS = ("txt", "md", "markdown", "pdf", "docx")
 
@@ -158,3 +158,35 @@ class KnowledgeService:
             chunk_count=len(chunks),
             message="[Success] 内容已经成功载入向量库",
         )
+
+    def list_documents(self) -> list[DocumentInfo]:
+        """已入库文档清单(最新入库在前)。"""
+        with self.session_factory() as s:
+            rows = s.scalars(
+                select(DocumentHash).order_by(DocumentHash.id.desc())
+            ).all()
+            return [
+                DocumentInfo(
+                    filename=r.filename,
+                    sha256=r.sha256,
+                    chunk_count=r.chunk_count,
+                    created_at=r.created_at,
+                )
+                for r in rows
+            ]
+
+    def delete_document(self, digest: str) -> bool:
+        """按 SHA-256 删除文档:先删向量,成功后再删去重记录。
+
+        :return: 是否真实删除了文档(False=该哈希不存在)
+        """
+        # 先删向量库中该文档的所有分块(metadata.sha256 匹配)
+        self.vector_store.delete(where={"sha256": digest})
+        with self.session_factory() as s, s.begin():
+            row = s.scalars(
+                select(DocumentHash).where(DocumentHash.sha256 == digest)
+            ).first()
+            if row is None:
+                return False
+            s.delete(row)
+            return True

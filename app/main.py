@@ -12,7 +12,8 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
-from fastapi.responses import StreamingResponse
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse, StreamingResponse
 from loguru import logger
 
 from app import __version__
@@ -37,6 +38,9 @@ from app.schemas import (
     ChatRequest,
     ChatResponse,
     DeleteResponse,
+    DocumentDeleteResponse,
+    DocumentInfo,
+    DocumentListResponse,
     DocumentUploadResponse,
     HealthResponse,
     HistoryMessage,
@@ -169,6 +173,61 @@ class ApiKeyMiddleware:
 app.add_middleware(ApiKeyMiddleware)
 
 
+# ---------- 中文 422 校验错误处理器 ----------
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(
+    request: Request, exc: RequestValidationError
+) -> JSONResponse:
+    """把 FastAPI 默认的英文校验错误转为中文,方便前端展示。"""
+    errors = []
+    for err in exc.errors():
+        loc = " → ".join(
+            str(p) for p in err["loc"] if p not in ("body", "query")
+        )
+        msg = _validation_msg(err)
+        errors.append({"字段": loc or "请求体", "错误": msg})
+    return JSONResponse(
+        status_code=422,
+        content={"detail": "请求参数校验失败", "errors": errors},
+    )
+
+
+_VALIDATION_MSG_MAP: dict[str, str] = {
+    "missing": "缺少必填参数",
+    "string_too_short": "字符串长度不足",
+    "string_too_long": "字符串过长",
+    "string_pattern_mismatch": "格式不合法",
+    "type_error.integer": "应为整数",
+    "type_error.str": "应为字符串",
+    "type_error.float": "应为数字",
+    "type_error.list": "应为列表",
+    "value_error": "取值不合法",
+    "too_short": "长度不足",
+    "too_long": "长度过长",
+    "json_invalid": "JSON 格式错误",
+}
+
+
+def _validation_msg(err: dict) -> str:
+    """把 pydantic 校验错误映射为中文。"""
+    etype = err.get("type", "")
+    ctx = err.get("ctx", {})
+    if etype in _VALIDATION_MSG_MAP:
+        base = _VALIDATION_MSG_MAP[etype]
+    elif etype.startswith("type_error"):
+        base = "参数类型错误"
+    else:
+        base = err.get("msg", "校验失败")
+    # 附加上下文信息(如 min/max 值)
+    if "min_length" in ctx:
+        base += f",最小长度 {ctx['min_length']}"
+    if "max_length" in ctx:
+        base += f",最大长度 {ctx['max_length']}"
+    if "pattern" in ctx:
+        base += f",需匹配 {ctx['pattern']}"
+    return base
+
+
 # ---------- 路由 ----------
 @app.get(
     "/health",
@@ -204,10 +263,13 @@ async def chat(req: ChatRequest, request: Request) -> ChatResponse:
         answer = await request.app.state.rag_service.aanswer(
             req.question, req.session_id
         )
+        sources = await request.app.state.rag_service.aget_sources(
+            req.session_id
+        )
     except Exception as e:
         logger.exception("模型调用失败 session_id={}", req.session_id)
         raise HTTPException(status_code=502, detail=f"模型调用失败: {e}")
-    return ChatResponse(answer=answer, session_id=req.session_id)
+    return ChatResponse(answer=answer, session_id=req.session_id, sources=sources)
 
 
 def _sse(data: dict) -> str:
@@ -238,7 +300,12 @@ async def chat_stream(req: ChatRequest, request: Request) -> StreamingResponse:
                 req.question, req.session_id
             ):
                 yield _sse({"event": "token", "data": chunk})
-            yield _sse({"event": "done", "session_id": req.session_id})
+            sources = await request.app.state.rag_service.aget_sources(
+                req.session_id
+            )
+            yield _sse(
+                {"event": "done", "session_id": req.session_id, "sources": sources}
+            )
         except Exception as e:
             logger.exception("流式调用失败 session_id={}", req.session_id)
             yield _sse({"event": "error", "data": f"模型调用失败: {e}"})
@@ -306,6 +373,37 @@ async def upload_document(
         chunk_count=result.chunk_count,
         message=result.message,
     )
+
+
+@app.get(
+    "/api/v1/documents",
+    tags=["知识库管理"],
+    summary="文档清单",
+    description="返回已入库文档的列表(含文件名、SHA-256 指纹、分块数、入库时间)。",
+    responses={200: {"description": "查询成功"}},
+)
+async def list_documents(request: Request) -> DocumentListResponse:
+    docs = request.app.state.knowledge_service.list_documents()
+    return DocumentListResponse(total=len(docs), documents=docs)
+
+
+@app.delete(
+    "/api/v1/documents/{sha256}",
+    tags=["知识库管理"],
+    summary="删除文档",
+    description="按 SHA-256 指纹删除文档:先删向量库分块,再删去重记录。",
+    responses={
+        200: {"description": "删除成功"},
+        404: {"description": "该 SHA-256 对应的文档不存在"},
+    },
+)
+async def delete_document(
+    sha256: str, request: Request
+) -> DocumentDeleteResponse:
+    deleted = request.app.state.knowledge_service.delete_document(sha256)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="文档不存在")
+    return DocumentDeleteResponse(status="deleted", sha256=sha256)
 
 
 @app.get(

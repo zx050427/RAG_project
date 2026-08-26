@@ -71,8 +71,10 @@ streamlit run app.py
 |---|---|---|
 | GET | `/health` | 健康检查(含向量库文档计数) |
 | POST | `/api/v1/chat` | 非流式问答 |
-| POST | `/api/v1/chat/stream` | SSE 流式问答(`token`/`done`/`error` 事件) |
+| POST | `/api/v1/chat/stream` | SSE 流式问答(`token`/`done`/`error` 事件,`done` 含引用来源) |
 | POST | `/api/v1/documents` | 上传文档入库(txt/md/pdf/docx,SHA-256 去重) |
+| GET | `/api/v1/documents` | 文档清单(文件名、SHA-256、分块数、入库时间) |
+| DELETE | `/api/v1/documents/{sha256}` | 删除文档(向量 + 去重记录) |
 | GET | `/api/v1/history?session_id=` | 查询会话历史 |
 | GET | `/api/v1/history/sessions` | 会话列表(最近活跃优先) |
 | DELETE | `/api/v1/history/{session_id}` | 清空会话历史 |

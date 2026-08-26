@@ -25,7 +25,7 @@ class Settings(BaseSettings):
     # ---- 模型接入(阿里云百炼 DashScope OpenAI 兼容模式)----
     dashscope_api_key: SecretStr = Field(default="", description="百炼 API Key")
     dashscope_base_url: str = "https://dashscope.aliyuncs.com/compatible-mode/v1"
-    chat_model_name: str = "qwen3-max"
+    chat_model_name: str = "qwen3-plus"
     embedding_model_name: str = "text-embedding-v4"
     embedding_chunk_size: int = 10  # DashScope 嵌入接口单次批量上限,控制限流
     llm_temperature: float = 0.7
@@ -39,7 +39,7 @@ class Settings(BaseSettings):
     max_split_chars: int = 1000  # 短于该长度的文本不切分
 
     # ---- 检索 ----
-    similarity_top_k: int = 1  # 检索返回的文档数量
+    similarity_top_k: int = 3  # 检索返回的文档数量
 
     # ---- 存储路径(全部落在项目根下,与 cwd 无关)----
     data_dir: Path = BASE_DIR / "data"

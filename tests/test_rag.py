@@ -17,6 +17,9 @@ async def rag_service(fake_model, vector_store, checkpointer):
 async def test_answer(rag_service):
     answer = await rag_service.aanswer("我之前问了什么", "user_001")
     assert answer == "测试回答"
+    # 空向量库,引用来源为空列表
+    sources = await rag_service.aget_sources("user_001")
+    assert isinstance(sources, list)
 
 
 async def test_history_persisted(rag_service, checkpointer):

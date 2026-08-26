@@ -86,10 +86,11 @@ async def test_chat(api_client):
     body = resp.json()
     assert body["answer"] == "测试回答"
     assert body["session_id"] == "user_001"
+    assert isinstance(body["sources"], list)
 
 
 async def test_chat_stream_sse(api_client):
-    tokens, events = [], []
+    tokens, events, done_sources = [], [], None
     async with api_client.stream(
         "POST",
         "/api/v1/chat/stream",
@@ -104,9 +105,12 @@ async def test_chat_stream_sse(api_client):
             events.append(payload["event"])
             if payload["event"] == "token":
                 tokens.append(payload["data"])
+            elif payload["event"] == "done":
+                done_sources = payload.get("sources", [])
 
     assert "done" in events
     assert "".join(tokens) == "测试回答"
+    assert isinstance(done_sources, list)
 
 
 async def test_upload_created_then_duplicate(api_client):
@@ -172,6 +176,40 @@ async def test_api_key_middleware(api_client, tmp_settings, monkeypatch):
         headers={"X-API-Key": "secret-key"},
     )
     assert ok.status_code == 200
+
+
+async def test_documents_list_and_delete(api_client):
+    # 入库
+    files = {"file": ("测试.txt", "知识库文档内容".encode("utf-8"), "text/plain")}
+    resp = await api_client.post("/api/v1/documents", files=files)
+    sha = resp.json()["sha256"]
+
+    # 清单
+    docs = (await api_client.get("/api/v1/documents")).json()
+    assert docs["total"] == 1
+    assert docs["documents"][0]["filename"] == "测试.txt"
+
+    # 删除
+    deleted = await api_client.delete(f"/api/v1/documents/{sha}")
+    assert deleted.json()["status"] == "deleted"
+
+    # 删除后清单为空
+    after = (await api_client.get("/api/v1/documents")).json()
+    assert after["total"] == 0
+
+    # 重复删除返回 404
+    assert (await api_client.delete(f"/api/v1/documents/{sha}")).status_code == 404
+
+
+async def test_validation_422_chinese(api_client):
+    resp = await api_client.post(
+        "/api/v1/chat",
+        json={"question": "", "session_id": "user_001"},
+    )
+    assert resp.status_code == 422
+    body = resp.json()
+    assert "校验失败" in body["detail"] or body["errors"]
+    assert any("长度" in e["错误"] for e in body.get("errors", []))
 
 
 def test_lifespan_smoke(monkeypatch, tmp_settings, tmp_path):

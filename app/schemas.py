@@ -1,4 +1,5 @@
 """FastAPI 请求/响应模型(字段说明均为中文,直接显示在 /docs 文档里)。"""
+from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -23,6 +24,11 @@ class ChatResponse(BaseModel):
 
     answer: str = Field(description="模型生成的回答")
     session_id: str = Field(description="会话ID(与请求一致)")
+    sources: list[str] = Field(
+        default_factory=list,
+        description="本次回答引用的知识库文档名(检索来源)",
+        examples=[["洗涤养护.txt", "颜色推荐.txt"]],
+    )
 
 
 class DocumentUploadResponse(BaseModel):
@@ -72,6 +78,29 @@ class HealthResponse(BaseModel):
     chroma_documents: int | None = Field(
         default=None, description="向量库当前文档块数"
     )
+
+
+class DocumentInfo(BaseModel):
+    """文档清单条目。"""
+
+    filename: str = Field(description="文件名")
+    sha256: str = Field(description="SHA-256 指纹")
+    chunk_count: int = Field(description="分块数量")
+    created_at: datetime = Field(description="入库时间")
+
+
+class DocumentListResponse(BaseModel):
+    """文档清单响应。"""
+
+    total: int = Field(description="文档总数")
+    documents: list[DocumentInfo] = Field(description="文档列表,最新入库在前")
+
+
+class DocumentDeleteResponse(BaseModel):
+    """文档删除响应。"""
+
+    status: Literal["deleted", "not_found"] = Field(description="deleted 或 not_found")
+    sha256: str = Field(description="请求删除的 SHA-256 指纹")
 
 
 class IngestResult(BaseModel):

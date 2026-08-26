@@ -75,3 +75,16 @@ def test_parse_sse_error_raises():
     lines = ['data: {"event": "error", "data": "模型调用失败: 超时"}']
     with pytest.raises(RuntimeError, match="模型调用失败"):
         list(parse(_FakeResponse(lines)))
+
+
+def test_parse_sse_sources_out():
+    """done 事件应把 sources 写入传入的 sources_out 列表。"""
+    parse = _load_sse_parser()
+    lines = [
+        'data: {"event": "token", "data": "答"}',
+        'data: {"event": "done", "session_id": "u1", "sources": ["洗涤养护.txt", "颜色推荐.txt"]}',
+    ]
+    srcs = []
+    tokens = list(parse(_FakeResponse(lines), sources_out=srcs))
+    assert tokens == ["答"]
+    assert srcs == ["洗涤养护.txt", "颜色推荐.txt"]

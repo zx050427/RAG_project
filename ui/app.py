@@ -11,6 +11,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import json
+from datetime import datetime
 
 import httpx
 import streamlit as st
@@ -27,21 +28,115 @@ if settings.api_key:  # 后端启用 X-API-Key 校验时自动携带
 # 注意 httpx 0.28 要求:要么给默认值,要么四个参数(connect/read/write/pool)齐全
 STREAM_TIMEOUT = httpx.Timeout(10.0, read=None)
 
-st.set_page_config(page_title="企业级 RAG 智能客服", page_icon="🤖")
+st.set_page_config(
+    page_title="企业级 RAG 智能客服", page_icon="🤖", layout="wide"
+)
+
+
+# ================= 自定义样式 =================
+st.markdown(
+    """
+<style>
+    /* 聊天消息圆角气泡 */
+    .stChatMessage {
+        border-radius: 12px !important;
+        padding: 8px 16px !important;
+    }
+    /* 侧边栏背景 */
+    [data-testid="stSidebar"] {
+        background: linear-gradient(180deg, #1a1a2e 0%, #16213e 100%);
+    }
+    [data-testid="stSidebar"] * {
+        color: #e0e0e0 !important;
+    }
+    [data-testid="stSidebar"] button {
+        background: #0f3460 !important;
+        border: none !important;
+        border-radius: 8px !important;
+    }
+    [data-testid="stSidebar"] input {
+        background: #0f3460 !important;
+        color: #fff !important;
+    }
+    /* 统计卡片 */
+    .metric-card {
+        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        border-radius: 12px;
+        padding: 16px;
+        color: #fff;
+        text-align: center;
+    }
+    .metric-card .label { font-size: 0.85rem; opacity: 0.85; }
+    .metric-card .value { font-size: 1.8rem; font-weight: bold; }
+    /* 引用来源标签 */
+    .source-tag {
+        display: inline-block;
+        background: #e8f0fe;
+        color: #1a73e8;
+        border-radius: 12px;
+        padding: 2px 10px;
+        margin: 2px;
+        font-size: 0.8rem;
+    }
+</style>
+""",
+    unsafe_allow_html=True,
+)
 
 
 def api_headers() -> dict:
     return dict(HEADERS)
 
 
+# ================= 工具函数 =================
+def _parse_sse(resp, sources_out: list | None = None):
+    """解析 SSE 响应流,逐块产出 token 文本;error 事件直接抛出。
+
+    :param sources_out: 若传入列表,遇到 done 事件时会把 sources 写入其中
+    """
+    for line in resp.iter_lines():
+        if not line.startswith("data:"):
+            continue
+        payload = json.loads(line[5:].strip())
+        event = payload.get("event")
+        if event == "token":
+            yield payload.get("data", "")
+        elif event == "done":
+            if sources_out is not None:
+                sources_out.extend(payload.get("sources", []))
+        elif event == "error":
+            raise RuntimeError(payload.get("data", "模型调用失败有关"))
+
+
+@st.cache_data(ttl=20)
+def _api_health() -> tuple[bool, int]:
+    """后端在线状态(缓存 20 秒,避免每次交互都 ping)。"""
+    try:
+        r = httpx.get(f"{API_BASE}/health", headers=api_headers(), timeout=5)
+        if r.status_code == 200:
+            return True, r.json().get("chroma_documents", 0)
+    except Exception:
+        pass
+    return False, 0
+
+
 # ================= 侧边栏 =================
 with st.sidebar:
-    st.title("🤖 RAG 智能客服")
-    page = st.radio("功能导航", ["智能客服", "知识库管理"], label_visibility="collapsed")
+    st.markdown("## 🤖 RAG 智能客服")
+    page = st.radio(
+        "功能导航", ["智能客服", "知识库管理"], label_visibility="collapsed"
+    )
+
+    # 后端在线状态
+    online, doc_count = _api_health()
+    if online:
+        st.success(f"🟢 后端在线 · 向量库块数: {doc_count}")
+    else:
+        st.error("🔴 后端离线 — 请先启动 API")
 
     st.divider()
 
-    # 会话列表(最近活跃优先)
+    # 会话管理
     st.caption("会话管理")
     try:
         resp = httpx.get(
@@ -49,7 +144,9 @@ with st.sidebar:
             headers=api_headers(),
             timeout=10,
         )
-        sessions = resp.json().get("session_ids", []) if resp.status_code == 200 else []
+        sessions = (
+            resp.json().get("session_ids", []) if resp.status_code == 200 else []
+        )
     except Exception:
         sessions = []
 
@@ -81,20 +178,6 @@ with st.sidebar:
     st.caption(f"后端服务: {API_BASE}")
 
 
-# ================= 工具函数 =================
-def _parse_sse(resp):
-    """解析 SSE 响应流,逐块产出 token 文本;error 事件直接抛出。"""
-    for line in resp.iter_lines():
-        if not line.startswith("data:"):
-            continue
-        payload = json.loads(line[5:].strip())
-        event = payload.get("event")
-        if event == "token":
-            yield payload.get("data", "")
-        elif event == "error":
-            raise RuntimeError(payload.get("data", "模型调用失败"))
-
-
 # ================= 智能客服页 =================
 if page == "智能客服":
     st.title("智能客服")
@@ -106,7 +189,8 @@ if page == "智能客服":
 
     # 输出历史消息
     for message in st.session_state["message"]:
-        st.chat_message(message["role"]).write(message["content"])
+        avatar = "🤖" if message["role"] == "assistant" else "👤"
+        st.chat_message(message["role"], avatar=avatar).write(message["content"])
 
     prompt = st.chat_input("请输入你的问题…")
 
@@ -116,12 +200,12 @@ if page == "智能客服":
             st.stop()
 
         st.session_state["message"].append({"role": "user", "content": prompt})
-        st.chat_message("user").write(prompt)
+        st.chat_message("user", avatar="👤").write(prompt)
 
         ai_res_list = []
+        sources_list = []
 
         def capture(generator):
-            """收集流式 token 供消息记录,同时原样转发给页面渲染。"""
             for chunk in generator:
                 ai_res_list.append(chunk)
                 yield chunk
@@ -138,8 +222,12 @@ if page == "智能客服":
                     if resp.status_code != 200:
                         st.error(f"后端返回错误 {resp.status_code}: {resp.text}")
                     else:
-                        with st.chat_message("assistant"):
-                            st.write_stream(capture(_parse_sse(resp)))
+                        with st.chat_message("assistant", avatar="🤖"):
+                            st.write_stream(
+                                capture(
+                                    _parse_sse(resp, sources_out=sources_list)
+                                )
+                            )
             except Exception as e:
                 st.error(f"连接后端失败,请确认 API 已启动: {e}")
 
@@ -147,26 +235,44 @@ if page == "智能客服":
             {"role": "assistant", "content": "".join(ai_res_list)}
         )
 
+        # 显示引用来源
+        if sources_list:
+            tags = "".join(
+                f'<span class="source-tag">📎 {s}</span>' for s in sources_list
+            )
+            st.markdown(tags, unsafe_allow_html=True)
+
 
 # ================= 知识库管理页 =================
 if page == "知识库管理":
     st.title("知识库管理")
 
+    # 统计卡片
+    try:
+        docs_resp = httpx.get(
+            f"{API_BASE}/api/v1/documents", headers=api_headers(), timeout=10
+        )
+        docs = docs_resp.json() if docs_resp.status_code == 200 else {"documents": []}
+    except Exception:
+        docs = {"documents": []}
+
+    chunks_total = sum(d["chunk_count"] for d in docs["documents"])
+    cols = st.columns(3)
+    cols[0].metric("📄 文档数", docs["total"])
+    cols[1].metric("🧩 分块数", chunks_total)
+    cols[2].metric("💬 会话数", len(sessions) if "sessions" in dir() else 0)
+
+    st.divider()
+
+    # 上传区域
     uploader_files = st.file_uploader(
         "请上传文档(支持 TXT / Markdown / PDF / Word)",
         type=["txt", "md", "markdown", "pdf", "docx"],
         accept_multiple_files=True,
     )
-
     if uploader_files:
         for uploader_file in uploader_files:
-            st.subheader(f"📄 {uploader_file.name}")
-            st.write(
-                f"格式: {uploader_file.type or '未知'} | "
-                f"大小: {uploader_file.size / 1024:.2f} KB"
-            )
-
-            with st.spinner("载入知识库中…"):
+            with st.spinner(f"载入 {uploader_file.name} 中…"):
                 try:
                     resp = httpx.post(
                         f"{API_BASE}/api/v1/documents",
@@ -184,11 +290,45 @@ if page == "知识库管理":
                     if resp.status_code == 200:
                         if result["status"] == "created":
                             st.success(
-                                f"{result['message']} 分块数: {result['chunk_count']}"
+                                f"✅ {result['message']} 分块数: {result['chunk_count']}"
                             )
                         else:
-                            st.info(result["message"])
+                            st.info(f"ℹ️ {result['message']}")
                     else:
                         st.error(f"上传失败: {result.get('detail', resp.text)}")
                 except Exception as e:
                     st.error(f"连接后端失败: {e}")
+        st.rerun()
+
+    st.divider()
+
+    # 文档表格 + 删除
+    if docs["documents"]:
+        st.subheader("已入库文档")
+        for d in docs["documents"]:
+            c1, c2, c3 = st.columns([4, 2, 1])
+            c1.write(f"📄 **{d['filename']}**")
+            c2.caption(
+                f"分块: {d['chunk_count']} · "
+                f"{d['created_at'][:19].replace('T', ' ')}"
+            )
+            if c3.button("🗑️", key=d["sha256"], help="删除此文档"):
+                # 确认弹窗
+                with st.popover("确认删除"):
+                    st.warning(f"确定要删除 **{d['filename']}** 吗?")
+                    if st.button("确认", key=f"del_{d['sha256']}", type="primary"):
+                        try:
+                            del_resp = httpx.delete(
+                                f"{API_BASE}/api/v1/documents/{d['sha256']}",
+                                headers=api_headers(),
+                                timeout=10,
+                            )
+                            if del_resp.status_code == 200:
+                                st.toast("✅ 已删除", icon="🗑️")
+                                st.rerun()
+                            else:
+                                st.error("删除失败")
+                        except Exception as e:
+                            st.error(f"连接失败: {e}")
+    else:
+        st.info("暂无文档,请上传")

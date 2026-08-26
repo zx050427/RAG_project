@@ -85,3 +85,30 @@ def test_docx_extract_roundtrip():
     text = extract_text("示例.docx", buf.getvalue())
     assert "中文段落一" in text
     assert "中文段落二" in text
+
+
+def test_list_documents(knowledge_service):
+    _ingest(knowledge_service, "a.txt", "知识库文档内容".encode("utf-8"))
+    _ingest(knowledge_service, "b.txt", "另一段内容".encode("utf-8"))
+
+    docs = knowledge_service.list_documents()
+    assert len(docs) == 2
+    assert docs[0].filename == "b.txt"  # 最新入库在前
+    assert docs[1].filename == "a.txt"
+    for d in docs:
+        assert d.sha256 and d.chunk_count > 0
+
+
+def test_delete_document(knowledge_service, vector_store):
+    _ingest(knowledge_service, "a.txt", "知识库文档内容".encode("utf-8"))
+    docs = knowledge_service.list_documents()
+    sha = docs[0].sha256
+    assert vector_store._collection.count() == 1
+
+    assert knowledge_service.delete_document(sha) is True
+    assert vector_store._collection.count() == 0
+    assert knowledge_service.list_documents() == []
+
+
+def test_delete_document_missing(knowledge_service):
+    assert knowledge_service.delete_document("不存在的指纹") is False
