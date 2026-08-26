@@ -61,7 +61,8 @@ python -m uvicorn app.main:app --reload --port 8000
 ### 4. 启动前端
 
 ```bash
-python -m streamlit run ui/app.py
+cd ui
+streamlit run app.py
 ```
 
 ## API 一览

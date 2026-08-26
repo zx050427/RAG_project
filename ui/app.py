@@ -81,6 +81,20 @@ with st.sidebar:
     st.caption(f"后端服务: {API_BASE}")
 
 
+# ================= 工具函数 =================
+def _parse_sse(resp):
+    """解析 SSE 响应流,逐块产出 token 文本;error 事件直接抛出。"""
+    for line in resp.iter_lines():
+        if not line.startswith("data:"):
+            continue
+        payload = json.loads(line[5:].strip())
+        event = payload.get("event")
+        if event == "token":
+            yield payload.get("data", "")
+        elif event == "error":
+            raise RuntimeError(payload.get("data", "模型调用失败"))
+
+
 # ================= 智能客服页 =================
 if page == "智能客服":
     st.title("智能客服")
@@ -132,19 +146,6 @@ if page == "智能客服":
         st.session_state["message"].append(
             {"role": "assistant", "content": "".join(ai_res_list)}
         )
-
-
-def _parse_sse(resp):
-    """解析 SSE 响应流,逐块产出 token 文本;error 事件直接抛出。"""
-    for line in resp.iter_lines():
-        if not line.startswith("data:"):
-            continue
-        payload = json.loads(line[5:].strip())
-        event = payload.get("event")
-        if event == "token":
-            yield payload.get("data", "")
-        elif event == "error":
-            raise RuntimeError(payload.get("data", "模型调用失败"))
 
 
 # ================= 知识库管理页 =================
