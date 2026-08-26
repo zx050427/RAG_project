@@ -154,6 +154,29 @@ st.markdown(
     [data-testid="stHorizontalBlock"] {
         align-items: center;
     }
+
+    /* 底部输入区：强制浅色背景 + 深色文字，避免跟随系统深色模式 */
+    [data-testid="stBottom"],
+    [data-testid="stBottomBlockContainer"] {
+        background: #f8f9ff !important;
+    }
+    [data-testid="stChatInput"] {
+        background: #ffffff !important;
+        border: 1px solid #dfe4f2 !important;
+    }
+    [data-testid="stChatInput"] textarea,
+    [data-testid="stChatInputTextArea"] {
+        color: #1f2430 !important;
+        background: #ffffff !important;
+    }
+    [data-testid="stChatInput"] textarea::placeholder,
+    [data-testid="stChatInputTextArea"]::placeholder {
+        color: #8b90a8 !important;
+    }
+    [data-testid="stChatInput"] button,
+    [data-testid="stChatInputSubmitButton"] {
+        color: #5b6cff !important;
+    }
 </style>
 """,
     unsafe_allow_html=True,
