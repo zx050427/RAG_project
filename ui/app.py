@@ -2,6 +2,14 @@
 
 运行:streamlit run ui/app.py(需先启动后端:uvicorn app.main:app --port 8000)
 """
+import sys
+from pathlib import Path
+
+# 关键:把项目根目录插到 sys.path 首位。
+# Streamlit 会把脚本所在目录(ui/)放在 sys.path 最前,而本文件恰叫 app.py,
+# 若不处理,`import app` 会命中本文件本身(模块而非包),报 "app is not a package"。
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
 import json
 
 import httpx
@@ -16,7 +24,8 @@ if settings.api_key:  # 后端启用 X-API-Key 校验时自动携带
     HEADERS["X-API-Key"] = settings.api_key
 
 # httpx 流式超时:read=None 表示响应体可无限等待,否则默认 5s 会掐断 SSE
-STREAM_TIMEOUT = httpx.Timeout(connect=10.0, read=None)
+# 注意 httpx 0.28 要求:要么给默认值,要么四个参数(connect/read/write/pool)齐全
+STREAM_TIMEOUT = httpx.Timeout(10.0, read=None)
 
 st.set_page_config(page_title="企业级 RAG 智能客服", page_icon="🤖")
 
