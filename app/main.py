@@ -11,7 +11,7 @@ import json
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, File, HTTPException, Request, UploadFile
+from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import StreamingResponse
 from loguru import logger
 
@@ -88,7 +88,47 @@ async def lifespan(app: FastAPI):
         app.state.engine.dispose()
 
 
-app = FastAPI(title="企业级 RAG 智能客服", version=__version__, lifespan=lifespan)
+# 接口分组说明(显示在 /docs 顶部分组区域)
+_TAGS = [
+    {
+        "name": "智能问答",
+        "description": "基于知识库检索与多轮对话历史生成回答,支持普通与 SSE 流式两种模式。",
+    },
+    {
+        "name": "知识库管理",
+        "description": "上传文档入库(TXT/Markdown/PDF/Word),字节级 SHA-256 去重。",
+    },
+    {
+        "name": "会话历史",
+        "description": "查询、列举、清空由 LangGraph 检查点持久化的多轮对话历史。",
+    },
+    {
+        "name": "系统",
+        "description": "服务健康检查(无需 API-Key)。",
+    },
+]
+
+app = FastAPI(
+    title="企业级 RAG 智能客服 API",
+    description=(
+        "基于 **LangChain 1.x + LangGraph** 的检索增强生成(RAG)服务。\n\n"
+        "- 大模型:通义千问 `qwen3-max`(阿里云百炼 OpenAI 兼容端点)\n"
+        "- 向量库:Chroma + `text-embedding-v4`\n"
+        "- 对话记忆:LangGraph 检查点(SQLite),多轮自动恢复\n"
+        "\n"
+        "若在 `.env` 中配置了 `API_KEY`,除 `/health` 外的接口均需携带 "
+        "`X-API-Key` 请求头。"
+    ),
+    version=__version__,
+    lifespan=lifespan,
+    openapi_tags=_TAGS,
+    swagger_ui_parameters={
+        "docExpansion": "list",          # 接口默认展开成列表
+        "defaultModelsExpandDepth": -1,  # 收起底部英文 Schemas 区,模型说明随接口展示
+        "tryItOutEnabled": True,         # 默认进入"试运行"模式
+        "persistAuthorization": True,    # 记住已填的授权信息
+    },
+)
 
 
 # ---------- 可选 API-Key 中间件 ----------
@@ -130,7 +170,13 @@ app.add_middleware(ApiKeyMiddleware)
 
 
 # ---------- 路由 ----------
-@app.get("/health", response_model=HealthResponse)
+@app.get(
+    "/health",
+    tags=["系统"],
+    summary="健康检查",
+    description="返回服务运行状态、版本号与向量库当前文档块数。此接口无需 API-Key。",
+    responses={200: {"description": "服务运行正常"}},
+)
 async def health(request: Request) -> HealthResponse:
     doc_count = None
     try:
@@ -142,7 +188,17 @@ async def health(request: Request) -> HealthResponse:
     )
 
 
-@app.post("/api/v1/chat", response_model=ChatResponse)
+@app.post(
+    "/api/v1/chat",
+    tags=["智能问答"],
+    summary="非流式问答",
+    description="提交问题,等待完整回答返回。对话历史按 `session_id` 自动读取并持久化。",
+    responses={
+        200: {"description": "回答成功"},
+        422: {"description": "请求参数校验失败(如 question 为空、session_id 格式非法)"},
+        502: {"description": "大模型调用失败"},
+    },
+)
 async def chat(req: ChatRequest, request: Request) -> ChatResponse:
     try:
         answer = await request.app.state.rag_service.aanswer(
@@ -159,10 +215,23 @@ def _sse(data: dict) -> str:
     return f"data: {json.dumps(data, ensure_ascii=False)}\n\n"
 
 
-@app.post("/api/v1/chat/stream")
+@app.post(
+    "/api/v1/chat/stream",
+    tags=["智能问答"],
+    summary="流式问答(SSE)",
+    description=(
+        "以 Server-Sent Events 流式返回回答,逐 token 推送,适合前端打字机效果。\n\n"
+        "事件格式:`data: {\"event\": \"token\" | \"done\" | \"error\", ...}`"
+    ),
+    responses={
+        200: {
+            "description": "SSE 事件流(token=回答片段,done=结束,error=调用失败)",
+            "content": {"text/event-stream": {}},
+        },
+        422: {"description": "请求参数校验失败"},
+    },
+)
 async def chat_stream(req: ChatRequest, request: Request) -> StreamingResponse:
-    """SSE 流式问答。事件:token / done / error。"""
-
     async def event_stream():
         try:
             async for chunk in request.app.state.rag_service.astream_answer(
@@ -184,7 +253,23 @@ async def chat_stream(req: ChatRequest, request: Request) -> StreamingResponse:
     )
 
 
-@app.post("/api/v1/documents", response_model=DocumentUploadResponse)
+@app.post(
+    "/api/v1/documents",
+    tags=["知识库管理"],
+    summary="上传文档入库",
+    description=(
+        "上传知识库文档,自动解析、切分、向量化后写入 Chroma。\n\n"
+        "- 支持格式:TXT、Markdown、PDF、Word(docx)\n"
+        "- 去重:按文件内容的 SHA-256 指纹,重复上传直接跳过\n"
+        "- 大小上限:10MB;文本须为 UTF-8 编码"
+    ),
+    responses={
+        200: {"description": "入库成功(created)或内容已存在被跳过(duplicate)"},
+        400: {"description": "不支持的文件类型,或文件不是 UTF-8 编码"},
+        413: {"description": "文件超过 10MB 大小限制"},
+        500: {"description": "解析或向量化失败"},
+    },
+)
 async def upload_document(
     request: Request, file: UploadFile = File(...)
 ) -> DocumentUploadResponse:
@@ -223,9 +308,22 @@ async def upload_document(
     )
 
 
-@app.get("/api/v1/history", response_model=HistoryResponse)
+@app.get(
+    "/api/v1/history",
+    tags=["会话历史"],
+    summary="查询会话历史",
+    description="返回指定会话的完整消息流(按时间顺序,含用户提问与助手回答)。",
+    responses={
+        200: {"description": "查询成功;会话不存在时 messages 为空数组"},
+    },
+)
 async def get_history(
-    request: Request, session_id: str = "default"
+    request: Request,
+    session_id: str = Query(
+        "default",
+        description="会话ID,不传默认查询 default 会话",
+        examples=["user_001"],
+    ),
 ) -> HistoryResponse:
     messages = await get_messages(
         request.app.state.checkpointer, session_id
@@ -239,14 +337,29 @@ async def get_history(
     )
 
 
-@app.get("/api/v1/history/sessions", response_model=SessionListResponse)
+@app.get(
+    "/api/v1/history/sessions",
+    tags=["会话历史"],
+    summary="会话列表",
+    description="返回所有存在对话记录的会话ID,最近活跃的在前。",
+    responses={200: {"description": "查询成功"}},
+)
 async def list_sessions(request: Request) -> SessionListResponse:
     return SessionListResponse(
         session_ids=await list_thread_ids(request.app.state.checkpointer)
     )
 
 
-@app.delete("/api/v1/history/{session_id}", response_model=DeleteResponse)
+@app.delete(
+    "/api/v1/history/{session_id}",
+    tags=["会话历史"],
+    summary="清空会话历史",
+    description="删除指定会话的全部对话记录(检查点)。",
+    responses={
+        200: {"description": "清空成功"},
+        422: {"description": "会话ID格式非法"},
+    },
+)
 async def clear_history(session_id: str, request: Request) -> DeleteResponse:
     await delete_thread(request.app.state.checkpointer, session_id)
     return DeleteResponse(status="deleted", session_id=session_id)
