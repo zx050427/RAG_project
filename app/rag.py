@@ -37,7 +37,7 @@ class RagState(MessagesState):
 class RagService:
     """RAG 服务。模型/检索器/检查点全部注入,便于测试替换。
 
-    :param chat_model: 对话模型(qwen3-max)
+    :param chat_model: 对话模型(deepseek-v4-flash)
     :param retriever: 向量库检索器
     :param checkpointer: LangGraph 检查点(会话历史持久化)
     """

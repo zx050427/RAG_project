@@ -1,8 +1,8 @@
-"""模型工厂:langchain-openai 兼容模式接入阿里云百炼。
+"""模型工厂:langchain-openai 兼容模式接入模型服务。
 
-qwen3-max 对话模型与 text-embedding-v4 嵌入模型均通过 DashScope 的
-OpenAI 兼容端点(compatible-mode/v1)调用,彻底替代已停维护的
-langchain-community(DashScopeEmbeddings / ChatTongyi)。
+- 对话模型:默认接入 DeepSeek(OpenAI 兼容端点);未配置 chat_api_key 时
+  自动回退到阿里云百炼 DashScope。
+- 嵌入模型:继续使用阿里云百炼 text-embedding-v4。
 
 重试策略:
 - 模型调用:openai SDK 内置 max_retries(429/5xx/连接错误指数退避),无需再包装
@@ -24,12 +24,18 @@ from app.config import get_settings
 
 @lru_cache
 def get_chat_model() -> ChatOpenAI:
-    """qwen3-max 对话模型单例。"""
+    """对话模型单例;优先使用 chat_api_key / chat_base_url。"""
     s = get_settings()
+    if s.chat_api_key:
+        api_key = s.chat_api_key.get_secret_value()
+        base_url = s.chat_base_url
+    else:
+        api_key = s.dashscope_api_key.get_secret_value()
+        base_url = s.dashscope_base_url
     return ChatOpenAI(
         model=s.chat_model_name,
-        api_key=s.dashscope_api_key.get_secret_value(),
-        base_url=s.dashscope_base_url,
+        api_key=api_key,
+        base_url=base_url,
         temperature=s.llm_temperature,
         streaming=True,
         max_retries=s.llm_max_retries,

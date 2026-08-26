@@ -85,7 +85,7 @@
 **技术栈**:
 - **后端**: FastAPI + LangChain + LangGraph + SQLite + Chroma
 - **前端**: Streamlit + httpx
-- **大模型**: 通义千问 qwen3-max + text-embedding-v4
+- **大模型**: DeepSeek deepseek-v4-flash + text-embedding-v4
 - **部署**: Docker + docker-compose + Nginx
 
 **核心贡献**:

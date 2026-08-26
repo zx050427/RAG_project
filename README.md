@@ -29,7 +29,7 @@
                             │  START → retrieve → generate → END│
                             │  ├─ retriever ← Chroma            │
                             │  ├─ checkpointer ← SQLite(历史)   │
-                            │  └─ qwen3-max ← DashScope         │
+                            │  └─ deepseek-v4-flash ← DeepSeek  │
                             └───────────────────────────────────┘
 ```
 
@@ -43,8 +43,8 @@ pip install -r requirements.txt
 
 ### 2. 配置密钥
 
-复制 `.env.example` 为 `.env`,填入你的百炼 API Key
-(创建地址: https://bailian.console.aliyun.com/ ):
+复制 `.env.example` 为 `.env`,填入你的 DeepSeek API Key
+(创建地址: https://platform.deepseek.com/ ):
 
 ```
 DASHSCOPE_API_KEY=sk-你的密钥
@@ -179,7 +179,7 @@ logs/           # 运行时日志(gitignore)
 ├── Web框架: FastAPI (全异步) + Streamlit
 ├── 向量库: Chroma + text-embedding-v4
 ├── 数据库: SQLite (LangGraph检查点 + 去重记录)
-├── 大模型: 通义千问 qwen3-max
+├── 大模型: DeepSeek deepseek-v4-flash
 ├── 部署: Docker + docker-compose + Nginx
 └── 监控: 性能指标采集 + Prometheus集成
 ```
