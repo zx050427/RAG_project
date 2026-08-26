@@ -3,7 +3,7 @@
 基于 **LangChain 1.x**(langchain-core 1.6 / langchain-openai 1.6 / langchain-chroma 1.1)
 与 **LangGraph 1.2**(官方推荐的持久化方案)构建的企业级 RAG(检索增强生成)应用。
 
-- **LLM**: 通义千问 `qwen3-max`,经阿里云百炼 **OpenAI 兼容端点** 接入(已替换停维护的
+- **LLM**: 通义千问 `qwen3-plus`,经阿里云百炼 **OpenAI 兼容端点** 接入(已替换停维护的
   `langchain-community` 的 `ChatTongyi` / `DashScopeEmbeddings`)
 - **多轮对话**: LangGraph StateGraph + SQLite 检查点(checkpointer)持久化,
   替代已废弃的 `RunnableWithMessageHistory`
@@ -26,7 +26,7 @@
                             │  START → retrieve → generate → END│
                             │  ├─ retriever ← Chroma            │
                             │  ├─ checkpointer ← SQLite(历史)   │
-                            │  └─ qwen3-max ← DashScope         │
+                            │  └─ qwen3-plus ← DashScope         │
                             └───────────────────────────────────┘
 ```
 
@@ -108,7 +108,7 @@ curl -N -X POST http://127.0.0.1:8000/api/v1/chat/stream \
 - **多格式**: TXT / Markdown / PDF(pypdf)/ Word(python-docx),注册表式扩展
 - **异步**: 全链路 async(ChatOpenAI 真异步 + AsyncSqliteSaver),SSE 多路并发不阻塞
 - **安全**: 可选 X-API-Key 中间件(纯 ASGI,兼容流式),上传 10MB 上限
-- **测试**: pytest 全离线(FakeEmbeddings / FakeListChatModel),不烧真实 API 额度
+- **测试**: pytest 全离线(FakeEmbeddings / FakeListChatModel),33 项测试不烧 API 额度
 
 ## 学习指南
 
