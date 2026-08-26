@@ -3,7 +3,7 @@
 基于 **LangChain 1.x**(langchain-core 1.6 / langchain-openai 1.6 / langchain-chroma 1.1)
 与 **LangGraph 1.2**(官方推荐的持久化方案)构建的企业级 RAG(检索增强生成)应用。
 
-- **LLM**: 通义千问 `qwen3-plus`,经阿里云百炼 **OpenAI 兼容端点** 接入(已替换停维护的
+- **LLM**: 通义千问 `qwen3-max`,经阿里云百炼 **OpenAI 兼容端点** 接入(已替换停维护的
   `langchain-community` 的 `ChatTongyi` / `DashScopeEmbeddings`)
 - **多轮对话**: LangGraph StateGraph + SQLite 检查点(checkpointer)持久化,
   替代已废弃的 `RunnableWithMessageHistory`
@@ -26,7 +26,7 @@
                             │  START → retrieve → generate → END│
                             │  ├─ retriever ← Chroma            │
                             │  ├─ checkpointer ← SQLite(历史)   │
-                            │  └─ qwen3-plus ← DashScope         │
+                            │  └─ qwen3-max ← DashScope         │
                             └───────────────────────────────────┘
 ```
 

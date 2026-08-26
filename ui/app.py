@@ -138,26 +138,91 @@ with st.sidebar:
 
     # 会话管理
     st.caption("会话管理")
+    col1, col2 = st.columns([3, 1])
+    with col1:
+        if "sessions_cache" not in st.session_state:
+            st.session_state["sessions_cache"] = []
+    if col2.button("🔄", help="刷新会话列表", use_container_width=True):
+        st.session_state["sessions_cache"] = []
+        st.rerun()
+
     try:
-        resp = httpx.get(
-            f"{API_BASE}/api/v1/history/sessions",
-            headers=api_headers(),
-            timeout=10,
-        )
-        sessions = (
-            resp.json().get("session_ids", []) if resp.status_code == 200 else []
-        )
+        if not st.session_state["sessions_cache"]:
+            resp = httpx.get(
+                f"{API_BASE}/api/v1/history/sessions",
+                headers=api_headers(),
+                timeout=10,
+            )
+            st.session_state["sessions_cache"] = (
+                resp.json().get("session_ids", [])
+                if resp.status_code == 200 else []
+            )
+        sessions = st.session_state["sessions_cache"]
     except Exception:
         sessions = []
 
+    # 会话选择下拉框
     if sessions:
-        selected = st.selectbox("历史会话", options=["新建会话…"] + sessions)
-        default_session = "" if selected == "新建会话…" else selected
+        options = ["新建会话…"] + sessions
+        # 用 key 跟踪上一次选中的值,以便检测变化
+        idx = st.selectbox(
+            "历史会话",
+            options=options,
+            key="session_picker",
+        )
+        if idx == "新建会话…":
+            st.session_state["sid_input"] = ""
+            st.session_state["loaded_session"] = None
+            st.session_state["message"] = []
+            default_session = ""
+        else:
+            default_session = idx
     else:
         default_session = ""
+
+    # 强制同步文本输入框的值(Streamlit 的 value= 在 key 存在时会被忽略)
+    if default_session:
+        st.session_state["sid_input"] = default_session
+
+    # 保留用户手动输入的能力
     session_id = st.text_input(
-        "会话ID", value=default_session, placeholder="如 user_001", key="sid_input"
+        "会话ID",
+        placeholder="如 user_001",
+        key="sid_input",
     )
+
+    # ---- 加载选中会话的历史消息 ----
+    if session_id and session_id != st.session_state.get("loaded_session"):
+        try:
+            resp = httpx.get(
+                f"{API_BASE}/api/v1/history",
+                params={"session_id": session_id},
+                headers=api_headers(),
+                timeout=10,
+            )
+            if resp.status_code == 200:
+                msgs = resp.json().get("messages", [])
+                if msgs:
+                    st.session_state["message"] = [
+                        {"role": m["role"], "content": m["content"]}
+                        for m in msgs
+                    ]
+                    st.session_state["loaded_session"] = session_id
+                    st.session_state["active_session"] = session_id
+                    st.rerun()
+                else:
+                    # 会话存在但无消息(刚清空的),从空白开始
+                    st.session_state["message"] = []
+                    st.session_state["loaded_session"] = session_id
+                    st.session_state["active_session"] = session_id
+        except Exception:
+            pass  # 后端不在线时静默跳过
+
+    # 会话消息计数
+    if session_id:
+        msg_count = len(st.session_state.get("message", []))
+        if msg_count > 0:
+            st.caption(f"当前会话共 {msg_count} 条消息")
 
     if st.button("清空当前会话", use_container_width=True):
         if session_id:

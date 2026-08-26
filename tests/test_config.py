@@ -7,7 +7,7 @@ def test_defaults():
     assert s.chunk_size == 1000
     assert s.chunk_overlap == 100
     assert s.similarity_top_k == 3
-    assert s.chat_model_name == "qwen3-plus"
+    assert s.chat_model_name == "qwen3-max"
     assert s.embedding_model_name == "text-embedding-v4"
     assert s.dashscope_base_url == "https://dashscope.aliyuncs.com/compatible-mode/v1"
     assert s.api_key == ""  # 默认关闭 API-Key 校验
