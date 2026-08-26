@@ -37,26 +37,24 @@ st.set_page_config(
 st.markdown(
     """
 <style>
-    :root {
-        --brand: #5b6cff;
-        --brand-2: #9a6bff;
-        --bg: #f6f7fd;
-        --ink: #22263a;
-        --muted: #69708c;
+    /* 先强制所有主要内容文字可见，避免字体与背景同色 */
+    html,
+    body,
+    .stApp,
+    [data-testid="stAppViewContainer"],
+    [data-testid="stMarkdownContainer"] {
+        color: #1f2430;
     }
 
-    /* 隐藏 Streamlit 默认菜单与页脚，让页面更干净 */
+    /* 隐藏 Streamlit 默认菜单与页脚 */
     #MainMenu,
-    footer,
-    header[data-testid="stHeader"] {
+    footer {
         visibility: hidden;
         height: 0;
     }
     .stApp {
-        background:
-            radial-gradient(circle at 8% 0%, rgba(91,108,255,.12), transparent 34%),
-            linear-gradient(180deg, #f8f9ff 0%, #f2f4ff 100%);
-        color: var(--ink);
+        background: linear-gradient(180deg, #f8f9ff 0%, #eef1ff 100%);
+        color: #1f2430;
     }
     .block-container {
         max-width: 1180px;
@@ -70,7 +68,7 @@ st.markdown(
         border-right: 1px solid rgba(255,255,255,.08);
     }
     [data-testid="stSidebar"] * {
-        color: #e6e8f5 !important;
+        color: #f1f2fb !important;
     }
     [data-testid="stSidebar"] button {
         background: linear-gradient(135deg, #5b6cff 0%, #9a6bff 100%) !important;
@@ -89,14 +87,11 @@ st.markdown(
         font-size: 2rem;
         font-weight: 800;
         letter-spacing: -0.02em;
-        background: linear-gradient(90deg, #3b4adf 0%, #8b5cf6 100%);
-        -webkit-background-clip: text;
-        background-clip: text;
-        color: transparent;
+        color: #1f2430;
         margin: 0 0 .5rem 0;
     }
     .page-subtitle {
-        color: var(--muted);
+        color: #5f6782;
         margin-bottom: 1.25rem;
     }
 
@@ -105,9 +100,14 @@ st.markdown(
         border-radius: 16px !important;
         padding: 12px 16px !important;
         box-shadow: 0 8px 24px rgba(28, 34, 82, .06);
-        border: 1px solid rgba(28, 34, 82, .06);
-        background: #fff;
+        border: 1px solid #e3e7f5;
+        background: #ffffff;
         margin-bottom: .35rem;
+    }
+    [data-testid="stChatMessage"] p,
+    [data-testid="stChatMessage"] li,
+    [data-testid="stChatMessage"] span {
+        color: #1f2430 !important;
     }
     [data-testid="stChatMessage"] [data-testid="stChatMessageAvatarUser"] {
         background: linear-gradient(135deg, #5b6cff 0%, #8b5cf6 100%);
@@ -364,6 +364,7 @@ if page == "智能客服":
 
         ai_res_list = []
         sources_list = []
+        stream_error_text = None
 
         def capture(generator):
             for chunk in generator:
@@ -380,7 +381,8 @@ if page == "智能客服":
                     timeout=STREAM_TIMEOUT,
                 ) as resp:
                     if resp.status_code != 200:
-                        st.error(f"后端返回错误 {resp.status_code}: {resp.text}")
+                        stream_error_text = f"后端返回错误 {resp.status_code}: {resp.text}"
+                        st.error(stream_error_text)
                     else:
                         with st.chat_message("assistant", avatar="🤖"):
                             st.write_stream(
@@ -389,12 +391,17 @@ if page == "智能客服":
                                 )
                             )
             except Exception as e:
-                st.error(f"连接后端失败,请确认 API 已启动: {e}")
+                stream_error_text = f"连接后端失败,请确认 API 已启动: {e}"
+                st.error(stream_error_text)
 
         answer_text = "".join(ai_res_list)
         if answer_text:
             st.session_state["message"].append(
                 {"role": "assistant", "content": answer_text}
+            )
+        elif stream_error_text:
+            st.session_state["message"].append(
+                {"role": "assistant", "content": f"⚠️ {stream_error_text}"}
             )
 
         # 显示引用来源

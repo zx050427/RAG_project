@@ -427,14 +427,27 @@ async def get_history(
     messages = await get_messages(
         request.app.state.checkpointer, session_id
     )
+    history_messages = [
+        HistoryMessage(
+            role=normalize_role(m.type), content=message_content_to_str(m)
+        )
+        for m in messages
+    ]
+    # LangGraph 若在 generate 节点失败,会把用户消息写入检查点但不会写入 AI 消息。
+    # 为避免前端出现“只有用户消息”的历史,这里补一条明确的失败提示。
+    if history_messages and (
+        history_messages[-1].role == "user"
+        or not history_messages[-1].content.strip()
+    ):
+        history_messages.append(
+            HistoryMessage(
+                role="assistant",
+                content="⚠️ AI 回复失败或未生成，请重新提问",
+            )
+        )
     return HistoryResponse(
         session_id=session_id,
-        messages=[
-            HistoryMessage(
-                role=normalize_role(m.type), content=message_content_to_str(m)
-            )
-            for m in messages
-        ],
+        messages=history_messages,
     )
 
 
