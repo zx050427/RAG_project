@@ -76,23 +76,17 @@ st.markdown(
         border-radius: 8px !important;
         color: #fff !important;
     }
+    [data-testid="stSidebar"] label,
+    [data-testid="stSidebar"] [data-testid="stWidgetLabel"] {
+        color: #f1f2fb !important;
+    }
     [data-testid="stSidebar"] input {
-        background: rgba(255,255,255,.08) !important;
-        color: #fff !important;
-        border-color: rgba(255,255,255,.14) !important;
+        background: #ffffff !important;
+        color: #1f2430 !important;
+        border-color: #dfe4f2 !important;
     }
-
-    /* 标题区 */
-    .page-title {
-        font-size: 2rem;
-        font-weight: 800;
-        letter-spacing: -0.02em;
-        color: #1f2430;
-        margin: 0 0 .5rem 0;
-    }
-    .page-subtitle {
-        color: #5f6782;
-        margin-bottom: 1.25rem;
+    [data-testid="stSidebar"] input::placeholder {
+        color: #8b90a8 !important;
     }
 
     /* 聊天消息气泡 */
@@ -268,6 +262,7 @@ with st.sidebar:
     # 会话选择下拉框
     if sessions:
         options = ["新建会话…"] + sessions
+        previous_picker = st.session_state.get("last_session_picker")
         # 用 key 跟踪上一次选中的值,以便检测变化
         idx = st.selectbox(
             "历史会话",
@@ -275,14 +270,17 @@ with st.sidebar:
             key="session_picker",
         )
         if idx == "新建会话…":
-            st.session_state["sid_input"] = ""
-            st.session_state["loaded_session"] = None
-            st.session_state["message"] = []
+            if previous_picker is not None and previous_picker != idx:
+                st.session_state["sid_input"] = ""
+                st.session_state["loaded_session"] = None
+                st.session_state["message"] = []
             default_session = ""
         else:
             default_session = idx
+        st.session_state["last_session_picker"] = idx
     else:
         default_session = ""
+        st.session_state["last_session_picker"] = None
 
     # 强制同步文本输入框的值(Streamlit 的 value= 在 key 存在时会被忽略)
     if default_session:
@@ -352,11 +350,8 @@ with st.sidebar:
 
 # ================= 智能客服页 =================
 if page == "智能客服":
-    st.markdown(
-        '<div class="page-title">智能客服</div>'
-        '<div class="page-subtitle">基于企业知识库的 RAG 智能问答助手</div>',
-        unsafe_allow_html=True,
-    )
+    st.title("智能客服")
+    st.caption("基于企业知识库的 RAG 智能问答助手")
 
     if "message" not in st.session_state:
         st.session_state["message"] = [
@@ -437,11 +432,8 @@ if page == "智能客服":
 
 # ================= 知识库管理页 =================
 if page == "知识库管理":
-    st.markdown(
-        '<div class="page-title">知识库管理</div>'
-        '<div class="page-subtitle">上传文档，构建并维护企业知识底座</div>',
-        unsafe_allow_html=True,
-    )
+    st.title("知识库管理")
+    st.caption("上传文档，构建并维护企业知识底座")
 
     # 统计卡片
     try:
