@@ -142,7 +142,7 @@ async def test_history_flow(api_client):
     )
     assert resp.status_code == 200
     messages = resp.json()["messages"]
-    assert [m["role"] for m in messages] == ["human", "ai"]
+    assert [m["role"] for m in messages] == ["user", "assistant"]
 
     sessions = (await api_client.get("/api/v1/history/sessions")).json()[
         "session_ids"

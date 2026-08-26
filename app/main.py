@@ -25,6 +25,7 @@ from app.history import (
     get_messages,
     list_thread_ids,
     message_content_to_str,
+    normalize_role,
 )
 from app.knowledge import (
     KnowledgeService,
@@ -429,7 +430,9 @@ async def get_history(
     return HistoryResponse(
         session_id=session_id,
         messages=[
-            HistoryMessage(role=m.type, content=message_content_to_str(m))
+            HistoryMessage(
+                role=normalize_role(m.type), content=message_content_to_str(m)
+            )
             for m in messages
         ],
     )

@@ -37,46 +37,122 @@ st.set_page_config(
 st.markdown(
     """
 <style>
-    /* 聊天消息圆角气泡 */
-    .stChatMessage {
-        border-radius: 12px !important;
-        padding: 8px 16px !important;
+    :root {
+        --brand: #5b6cff;
+        --brand-2: #9a6bff;
+        --bg: #f6f7fd;
+        --ink: #22263a;
+        --muted: #69708c;
     }
+
+    /* 隐藏 Streamlit 默认菜单与页脚，让页面更干净 */
+    #MainMenu,
+    footer,
+    header[data-testid="stHeader"] {
+        visibility: hidden;
+        height: 0;
+    }
+    .stApp {
+        background:
+            radial-gradient(circle at 8% 0%, rgba(91,108,255,.12), transparent 34%),
+            linear-gradient(180deg, #f8f9ff 0%, #f2f4ff 100%);
+        color: var(--ink);
+    }
+    .block-container {
+        max-width: 1180px;
+        padding-top: 2rem;
+        padding-bottom: 3rem;
+    }
+
     /* 侧边栏背景 */
     [data-testid="stSidebar"] {
-        background: linear-gradient(180deg, #1a1a2e 0%, #16213e 100%);
+        background: linear-gradient(180deg, #171a33 0%, #1b2045 55%, #2a2350 100%);
+        border-right: 1px solid rgba(255,255,255,.08);
     }
     [data-testid="stSidebar"] * {
-        color: #e0e0e0 !important;
+        color: #e6e8f5 !important;
     }
     [data-testid="stSidebar"] button {
-        background: #0f3460 !important;
+        background: linear-gradient(135deg, #5b6cff 0%, #9a6bff 100%) !important;
         border: none !important;
         border-radius: 8px !important;
-    }
-    [data-testid="stSidebar"] input {
-        background: #0f3460 !important;
         color: #fff !important;
     }
+    [data-testid="stSidebar"] input {
+        background: rgba(255,255,255,.08) !important;
+        color: #fff !important;
+        border-color: rgba(255,255,255,.14) !important;
+    }
+
+    /* 标题区 */
+    .page-title {
+        font-size: 2rem;
+        font-weight: 800;
+        letter-spacing: -0.02em;
+        background: linear-gradient(90deg, #3b4adf 0%, #8b5cf6 100%);
+        -webkit-background-clip: text;
+        background-clip: text;
+        color: transparent;
+        margin: 0 0 .5rem 0;
+    }
+    .page-subtitle {
+        color: var(--muted);
+        margin-bottom: 1.25rem;
+    }
+
+    /* 聊天消息气泡 */
+    [data-testid="stChatMessage"] {
+        border-radius: 16px !important;
+        padding: 12px 16px !important;
+        box-shadow: 0 8px 24px rgba(28, 34, 82, .06);
+        border: 1px solid rgba(28, 34, 82, .06);
+        background: #fff;
+        margin-bottom: .35rem;
+    }
+    [data-testid="stChatMessage"] [data-testid="stChatMessageAvatarUser"] {
+        background: linear-gradient(135deg, #5b6cff 0%, #8b5cf6 100%);
+    }
+    [data-testid="stChatMessage"] [data-testid="stChatMessageAvatarAssistant"] {
+        background: linear-gradient(135deg, #12b886 0%, #0ca678 100%);
+    }
+
     /* 统计卡片 */
     .metric-card {
-        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-        border-radius: 12px;
-        padding: 16px;
+        background: linear-gradient(135deg, #667eea 0%, #9a6bff 100%);
+        border-radius: 16px;
+        padding: 18px 18px 16px;
         color: #fff;
         text-align: center;
+        box-shadow: 0 12px 28px rgba(102, 126, 234, .22);
     }
     .metric-card .label { font-size: 0.85rem; opacity: 0.85; }
-    .metric-card .value { font-size: 1.8rem; font-weight: bold; }
+    .metric-card .value { font-size: 2rem; font-weight: 800; line-height: 1.15; }
+
     /* 引用来源标签 */
     .source-tag {
         display: inline-block;
         background: #e8f0fe;
         color: #1a73e8;
-        border-radius: 12px;
-        padding: 2px 10px;
-        margin: 2px;
+        border-radius: 999px;
+        padding: 3px 10px;
+        margin: 3px 4px 3px 0;
         font-size: 0.8rem;
+    }
+
+    /* 空会话提示 */
+    .empty-chat {
+        border: 1px dashed #c9cff5;
+        background: rgba(255,255,255,.65);
+        color: #7b82a6;
+        border-radius: 16px;
+        padding: 42px 20px;
+        text-align: center;
+        margin: 1rem 0;
+    }
+
+    /* 文档行卡片 */
+    [data-testid="stHorizontalBlock"] {
+        align-items: center;
     }
 </style>
 """,
@@ -86,6 +162,11 @@ st.markdown(
 
 def api_headers() -> dict:
     return dict(HEADERS)
+
+
+def _normalize_role(role: str) -> str:
+    """兼容后端历史数据中的 LangChain 角色命名。"""
+    return {"human": "user", "ai": "assistant"}.get(role, role)
 
 
 # ================= 工具函数 =================
@@ -204,7 +285,10 @@ with st.sidebar:
                 msgs = resp.json().get("messages", [])
                 if msgs:
                     st.session_state["message"] = [
-                        {"role": m["role"], "content": m["content"]}
+                        {
+                            "role": _normalize_role(m.get("role", "user")),
+                            "content": m.get("content", ""),
+                        }
                         for m in msgs
                     ]
                     st.session_state["loaded_session"] = session_id
@@ -245,7 +329,11 @@ with st.sidebar:
 
 # ================= 智能客服页 =================
 if page == "智能客服":
-    st.title("智能客服")
+    st.markdown(
+        '<div class="page-title">智能客服</div>'
+        '<div class="page-subtitle">基于企业知识库的 RAG 智能问答助手</div>',
+        unsafe_allow_html=True,
+    )
 
     if "message" not in st.session_state:
         st.session_state["message"] = [
@@ -253,9 +341,16 @@ if page == "智能客服":
         ]
 
     # 输出历史消息
+    if not st.session_state["message"]:
+        st.markdown(
+            '<div class="empty-chat">当前会话暂无消息，输入问题开始对话吧</div>',
+            unsafe_allow_html=True,
+        )
     for message in st.session_state["message"]:
-        avatar = "🤖" if message["role"] == "assistant" else "👤"
-        st.chat_message(message["role"], avatar=avatar).write(message["content"])
+        display_role = _normalize_role(message.get("role", "user"))
+        avatar = "🤖" if display_role == "assistant" else "👤"
+        with st.chat_message(display_role, avatar=avatar):
+            st.markdown(message.get("content", ""))
 
     prompt = st.chat_input("请输入你的问题…")
 
@@ -296,9 +391,11 @@ if page == "智能客服":
             except Exception as e:
                 st.error(f"连接后端失败,请确认 API 已启动: {e}")
 
-        st.session_state["message"].append(
-            {"role": "assistant", "content": "".join(ai_res_list)}
-        )
+        answer_text = "".join(ai_res_list)
+        if answer_text:
+            st.session_state["message"].append(
+                {"role": "assistant", "content": answer_text}
+            )
 
         # 显示引用来源
         if sources_list:
@@ -310,7 +407,11 @@ if page == "智能客服":
 
 # ================= 知识库管理页 =================
 if page == "知识库管理":
-    st.title("知识库管理")
+    st.markdown(
+        '<div class="page-title">知识库管理</div>'
+        '<div class="page-subtitle">上传文档，构建并维护企业知识底座</div>',
+        unsafe_allow_html=True,
+    )
 
     # 统计卡片
     try:
@@ -321,11 +422,12 @@ if page == "知识库管理":
     except Exception:
         docs = {"documents": []}
 
-    chunks_total = sum(d["chunk_count"] for d in docs["documents"])
+    documents = docs.get("documents", [])
+    chunks_total = sum(d.get("chunk_count", 0) for d in documents)
     cols = st.columns(3)
-    cols[0].metric("📄 文档数", docs["total"])
+    cols[0].metric("📄 文档数", docs.get("total", len(documents)))
     cols[1].metric("🧩 分块数", chunks_total)
-    cols[2].metric("💬 会话数", len(sessions) if "sessions" in dir() else 0)
+    cols[2].metric("💬 会话数", len(sessions))
 
     st.divider()
 
@@ -368,9 +470,9 @@ if page == "知识库管理":
     st.divider()
 
     # 文档表格 + 删除
-    if docs["documents"]:
+    if documents:
         st.subheader("已入库文档")
-        for d in docs["documents"]:
+        for d in documents:
             c1, c2, c3 = st.columns([4, 2, 1])
             c1.write(f"📄 **{d['filename']}**")
             c2.caption(

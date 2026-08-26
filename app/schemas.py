@@ -46,7 +46,9 @@ class DocumentUploadResponse(BaseModel):
 class HistoryMessage(BaseModel):
     """历史消息。"""
 
-    role: str = Field(description="消息角色:human=用户,ai=助手,system=系统")
+    role: str = Field(
+        description="消息角色:user=用户,assistant=助手,system=系统"
+    )
     content: str = Field(description="消息内容")
 
 

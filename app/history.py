@@ -61,3 +61,12 @@ def message_content_to_str(message: BaseMessage) -> str:
         for b in c
         if isinstance(b, dict) and b.get("type") == "text"
     )
+
+
+def normalize_role(role: str) -> str:
+    """把 LangChain 消息角色映射为 Streamlit / 前端习惯的 user / assistant。"""
+    if role == "human":
+        return "user"
+    if role == "ai":
+        return "assistant"
+    return role
