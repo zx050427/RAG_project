@@ -7,6 +7,7 @@
 运行:uvicorn app.main:app --reload --port 8000
 文档:http://127.0.0.1:8000/docs
 """
+
 import json
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -70,8 +71,8 @@ async def lifespan(app: FastAPI):
         app.state.engine = create_db_engine(s.sqlite_path)
         init_db(app.state.engine)
         app.state.session_factory = build_session_factory(app.state.engine)
-        app.state.checkpoint_conn, app.state.checkpointer = (
-            await build_checkpointer(s.sqlite_path)
+        app.state.checkpoint_conn, app.state.checkpointer = await build_checkpointer(
+            s.sqlite_path
         )
         app.state.vector_store = build_vector_store(s, get_embeddings())
         app.state.rag_service = RagService(
@@ -128,10 +129,10 @@ app = FastAPI(
     lifespan=lifespan,
     openapi_tags=_TAGS,
     swagger_ui_parameters={
-        "docExpansion": "list",          # 接口默认展开成列表
+        "docExpansion": "list",  # 接口默认展开成列表
         "defaultModelsExpandDepth": -1,  # 收起底部英文 Schemas 区,模型说明随接口展示
-        "tryItOutEnabled": True,         # 默认进入"试运行"模式
-        "persistAuthorization": True,    # 记住已填的授权信息
+        "tryItOutEnabled": True,  # 默认进入"试运行"模式
+        "persistAuthorization": True,  # 记住已填的授权信息
     },
 )
 
@@ -182,9 +183,7 @@ async def validation_exception_handler(
     """把 FastAPI 默认的英文校验错误转为中文,方便前端展示。"""
     errors = []
     for err in exc.errors():
-        loc = " → ".join(
-            str(p) for p in err["loc"] if p not in ("body", "query")
-        )
+        loc = " → ".join(str(p) for p in err["loc"] if p not in ("body", "query"))
         msg = _validation_msg(err)
         errors.append({"字段": loc or "请求体", "错误": msg})
     return JSONResponse(
@@ -243,9 +242,7 @@ async def health(request: Request) -> HealthResponse:
         doc_count = count_documents(request.app.state.vector_store)
     except Exception as e:  # 向量库异常不阻塞健康检查
         logger.warning("向量库计数失败: {}", e)
-    return HealthResponse(
-        status="ok", version=__version__, chroma_documents=doc_count
-    )
+    return HealthResponse(status="ok", version=__version__, chroma_documents=doc_count)
 
 
 @app.post(
@@ -264,9 +261,7 @@ async def chat(req: ChatRequest, request: Request) -> ChatResponse:
         answer = await request.app.state.rag_service.aanswer(
             req.question, req.session_id
         )
-        sources = await request.app.state.rag_service.aget_sources(
-            req.session_id
-        )
+        sources = await request.app.state.rag_service.aget_sources(req.session_id)
     except Exception as e:
         logger.exception("模型调用失败 session_id={}", req.session_id)
         raise HTTPException(status_code=502, detail=f"模型调用失败: {e}")
@@ -284,7 +279,7 @@ def _sse(data: dict) -> str:
     summary="流式问答(SSE)",
     description=(
         "以 Server-Sent Events 流式返回回答,逐 token 推送,适合前端打字机效果。\n\n"
-        "事件格式:`data: {\"event\": \"token\" | \"done\" | \"error\", ...}`"
+        '事件格式:`data: {"event": "token" | "done" | "error", ...}`'
     ),
     responses={
         200: {
@@ -301,9 +296,7 @@ async def chat_stream(req: ChatRequest, request: Request) -> StreamingResponse:
                 req.question, req.session_id
             ):
                 yield _sse({"event": "token", "data": chunk})
-            sources = await request.app.state.rag_service.aget_sources(
-                req.session_id
-            )
+            sources = await request.app.state.rag_service.aget_sources(req.session_id)
             yield _sse(
                 {"event": "done", "session_id": req.session_id, "sources": sources}
             )
@@ -347,9 +340,7 @@ async def upload_document(
 
     filename = Path(file.filename or "unnamed").name  # 去掉可能的路径前缀
     try:
-        result = await request.app.state.knowledge_service.ingest(
-            filename, content
-        )
+        result = await request.app.state.knowledge_service.ingest(filename, content)
     except UnsupportedFileTypeError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except UnicodeDecodeError:
@@ -398,9 +389,7 @@ async def list_documents(request: Request) -> DocumentListResponse:
         404: {"description": "该 SHA-256 对应的文档不存在"},
     },
 )
-async def delete_document(
-    sha256: str, request: Request
-) -> DocumentDeleteResponse:
+async def delete_document(sha256: str, request: Request) -> DocumentDeleteResponse:
     deleted = request.app.state.knowledge_service.delete_document(sha256)
     if not deleted:
         raise HTTPException(status_code=404, detail="文档不存在")
@@ -424,20 +413,15 @@ async def get_history(
         examples=["user_001"],
     ),
 ) -> HistoryResponse:
-    messages = await get_messages(
-        request.app.state.checkpointer, session_id
-    )
+    messages = await get_messages(request.app.state.checkpointer, session_id)
     history_messages = [
-        HistoryMessage(
-            role=normalize_role(m.type), content=message_content_to_str(m)
-        )
+        HistoryMessage(role=normalize_role(m.type), content=message_content_to_str(m))
         for m in messages
     ]
     # LangGraph 若在 generate 节点失败,会把用户消息写入检查点但不会写入 AI 消息。
     # 为避免前端出现“只有用户消息”的历史,这里补一条明确的失败提示。
     if history_messages and (
-        history_messages[-1].role == "user"
-        or not history_messages[-1].content.strip()
+        history_messages[-1].role == "user" or not history_messages[-1].content.strip()
     ):
         history_messages.append(
             HistoryMessage(
