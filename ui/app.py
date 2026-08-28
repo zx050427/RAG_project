@@ -29,7 +29,7 @@ if settings.api_key:  # 后端启用 X-API-Key 校验时自动携带
 STREAM_TIMEOUT = httpx.Timeout(10.0, read=None)
 
 st.set_page_config(
-    page_title="企业级 RAG 智能客服", page_icon="🤖", layout="wide"
+    page_title="RAG 智能客服", page_icon="🤖", layout="wide"
 )
 
 

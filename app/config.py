@@ -3,6 +3,7 @@
 字段名即环境变量名(大小写不敏感),见 .env.example。
 路径全部锚定项目根目录(BASE_DIR),不再依赖运行时的 cwd。
 """
+
 from functools import lru_cache
 from pathlib import Path
 
@@ -25,9 +26,11 @@ class Settings(BaseSettings):
     # ---- 模型接入(阿里云百炼 DashScope OpenAI 兼容模式)----
     dashscope_api_key: SecretStr = Field(default="", description="百炼 API Key")
     dashscope_base_url: str = "https://dashscope.aliyuncs.com/compatible-mode/v1"
-    chat_api_key: SecretStr = Field(default="", description="对话模型 API Key(DeepSeek)")
+    chat_api_key: SecretStr = Field(
+        default="", description="对话模型 API Key(DeepSeek)"
+    )
     chat_base_url: str = "https://api.deepseek.com"
-    chat_model_name: str = "qwen3-max"
+    chat_model_name: str = "deepseek-v4-flash"
     embedding_model_name: str = "text-embedding-v4"
     embedding_chunk_size: int = 10  # DashScope 嵌入接口单次批量上限,控制限流
     llm_temperature: float = 0.7

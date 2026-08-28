@@ -13,7 +13,7 @@ from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
 
 async def build_checkpointer(
-    sqlite_path: Path,
+        sqlite_path: Path,
 ) -> tuple[aiosqlite.Connection, AsyncSqliteSaver]:
     """创建 aiosqlite 连接与异步检查点保存器。
 
@@ -25,7 +25,7 @@ async def build_checkpointer(
 
 
 async def get_messages(
-    saver: AsyncSqliteSaver, thread_id: str
+        saver: AsyncSqliteSaver, thread_id: str
 ) -> list[BaseMessage]:
     """读取会话的完整消息流;会话不存在返回空列表。"""
     checkpoint = await saver.aget_tuple(
