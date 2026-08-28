@@ -114,7 +114,7 @@ _TAGS = [
 ]
 
 app = FastAPI(
-    title="企业级 RAG 智能客服 API",
+    title="RAG 智能客服 API",
     description=(
         "基于 **LangChain 1.x + LangGraph** 的检索增强生成(RAG)服务。\n\n"
         "- 大模型:`deepseek-v4-flash`(DeepSeek OpenAI 兼容端点)\n"
