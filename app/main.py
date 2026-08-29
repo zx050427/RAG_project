@@ -14,7 +14,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
 from loguru import logger
 
 from app import __version__
@@ -35,7 +35,9 @@ from app.knowledge import (
 )
 from app.llm import get_chat_model, get_embeddings
 from app.logging_setup import setup_logging
+from app.monitoring import monitoring_service, monitor_performance
 from app.rag import RagService
+from app.retrieval import build_hybrid_retriever
 from app.schemas import (
     ChatRequest,
     ChatResponse,
@@ -75,17 +77,30 @@ async def lifespan(app: FastAPI):
             s.sqlite_path
         )
         app.state.vector_store = build_vector_store(s, get_embeddings())
+        app.state.monitoring_service = monitoring_service
+        retriever = (
+            build_hybrid_retriever(
+                app.state.vector_store,
+                vector_k=s.similarity_top_k,
+                bm25_k=s.bm25_top_k,
+            )
+            if s.hybrid_search_enabled
+            else get_retriever(app.state.vector_store, s.similarity_top_k)
+        )
         app.state.rag_service = RagService(
             get_chat_model(),
-            get_retriever(app.state.vector_store, s.similarity_top_k),
+            retriever,
             app.state.checkpointer,
+            monitoring_service,
         )
         app.state.knowledge_service = KnowledgeService(
             app.state.vector_store,
             build_splitter(s.chunk_size, s.chunk_overlap, s.separators),
             app.state.session_factory,
             s.max_split_chars,
+            monitoring=monitoring_service,
         )
+        app.state.knowledge_service.refresh_monitoring_stats()
     yield
     logger.info("应用关闭")
     if getattr(app.state, "checkpoint_conn", None):
@@ -110,9 +125,25 @@ _TAGS = [
     },
     {
         "name": "系统",
-        "description": "服务健康检查(无需 API-Key)。",
+        "description": "服务健康检查与性能监控(健康检查无需 API-Key)。",
     },
 ]
+
+CUSTOM_SWAGGER_CSS = """
+:root { --brand: #5b6cff; --dark: #171a33; }
+.swagger-ui .topbar { background: linear-gradient(90deg, #171a33 0%, #5b6cff 100%); }
+.swagger-ui .topbar .download-url-wrapper .select-label { color: #fff; }
+.swagger-ui .info .title { color: #1f2430; }
+.swagger-ui .info .title small { background: #5b6cff; }
+.swagger-ui .opblock-tag { border-bottom: 1px solid #e3e7f5; }
+.swagger-ui .opblock.opblock-get { border-color: #5b6cff; background: #f6f7ff; }
+.swagger-ui .opblock.opblock-post { border-color: #0ca678; background: #f2fcf9; }
+.swagger-ui .opblock.opblock-delete { border-color: #e05561; background: #fff5f6; }
+.swagger-ui .btn.execute { background: #5b6cff; border-color: #5b6cff; }
+.swagger-ui .btn.execute:disabled { background: #aab0e8; border-color: #aab0e8; }
+.swagger-ui .model-box { background: #f8f9ff; }
+.swagger-ui table.model tbody tr td { background: #f8f9ff; }
+"""
 
 app = FastAPI(
     title="RAG 智能客服 API",
@@ -120,6 +151,8 @@ app = FastAPI(
         "基于 **LangChain 1.x + LangGraph** 的检索增强生成(RAG)服务。\n\n"
         "- 大模型:`deepseek-v4-flash`(DeepSeek OpenAI 兼容端点)\n"
         "- 向量库:Chroma + `text-embedding-v4`\n"
+        "- 检索:向量检索 + BM25 关键词混合检索\n"
+        "- 监控:请求耗时/成功率 + 检索耗时 + LLM Token + 知识库统计\n"
         "- 对话记忆:LangGraph 检查点(SQLite),多轮自动恢复\n"
         "\n"
         "若在 `.env` 中配置了 `API_KEY`,除 `/health` 外的接口均需携带 "
@@ -133,6 +166,10 @@ app = FastAPI(
         "defaultModelsExpandDepth": -1,  # 收起底部英文 Schemas 区,模型说明随接口展示
         "tryItOutEnabled": True,  # 默认进入"试运行"模式
         "persistAuthorization": True,  # 记住已填的授权信息
+        "displayRequestDuration": True,  # 显示请求耗时
+        "filter": True,  # 顶部接口搜索框
+        "deepLinking": True,  # 支持 URL 直达某个接口
+        "customCss": CUSTOM_SWAGGER_CSS,
     },
 )
 
@@ -150,7 +187,7 @@ class ApiKeyMiddleware:
     async def __call__(self, scope, receive, send):
         if scope["type"] == "http":
             settings = get_settings()
-            if settings.api_key and scope["path"] != "/health":
+            if settings.api_key and scope["path"] not in ("/health", "/metrics"):
                 headers = dict(scope.get("headers", []))
                 provided = headers.get(b"x-api-key", b"").decode("utf-8")
                 if provided != settings.api_key:
@@ -236,6 +273,7 @@ def _validation_msg(err: dict) -> str:
     description="返回服务运行状态、版本号与向量库当前文档块数。此接口无需 API-Key。",
     responses={200: {"description": "服务运行正常"}},
 )
+@monitor_performance("health")
 async def health(request: Request) -> HealthResponse:
     doc_count = None
     try:
@@ -256,6 +294,7 @@ async def health(request: Request) -> HealthResponse:
         502: {"description": "大模型调用失败"},
     },
 )
+@monitor_performance("chat")
 async def chat(req: ChatRequest, request: Request) -> ChatResponse:
     try:
         answer = await request.app.state.rag_service.aanswer(
@@ -289,6 +328,7 @@ def _sse(data: dict) -> str:
         422: {"description": "请求参数校验失败"},
     },
 )
+@monitor_performance("chat_stream")
 async def chat_stream(req: ChatRequest, request: Request) -> StreamingResponse:
     async def event_stream():
         try:
@@ -331,6 +371,7 @@ async def chat_stream(req: ChatRequest, request: Request) -> StreamingResponse:
         500: {"description": "解析或向量化失败"},
     },
 )
+@monitor_performance("upload_document")
 async def upload_document(
     request: Request, file: UploadFile = File(...)
 ) -> DocumentUploadResponse:
@@ -374,6 +415,7 @@ async def upload_document(
     description="返回已入库文档的列表(含文件名、SHA-256 指纹、分块数、入库时间)。",
     responses={200: {"description": "查询成功"}},
 )
+@monitor_performance("list_documents")
 async def list_documents(request: Request) -> DocumentListResponse:
     docs = request.app.state.knowledge_service.list_documents()
     return DocumentListResponse(total=len(docs), documents=docs)
@@ -389,6 +431,7 @@ async def list_documents(request: Request) -> DocumentListResponse:
         404: {"description": "该 SHA-256 对应的文档不存在"},
     },
 )
+@monitor_performance("delete_document")
 async def delete_document(sha256: str, request: Request) -> DocumentDeleteResponse:
     deleted = request.app.state.knowledge_service.delete_document(sha256)
     if not deleted:
@@ -405,6 +448,7 @@ async def delete_document(sha256: str, request: Request) -> DocumentDeleteRespon
         200: {"description": "查询成功;会话不存在时 messages 为空数组"},
     },
 )
+@monitor_performance("get_history")
 async def get_history(
     request: Request,
     session_id: str = Query(
@@ -442,6 +486,7 @@ async def get_history(
     description="返回所有存在对话记录的会话ID,最近活跃的在前。",
     responses={200: {"description": "查询成功"}},
 )
+@monitor_performance("list_sessions")
 async def list_sessions(request: Request) -> SessionListResponse:
     return SessionListResponse(
         session_ids=await list_thread_ids(request.app.state.checkpointer)
@@ -458,6 +503,34 @@ async def list_sessions(request: Request) -> SessionListResponse:
         422: {"description": "会话ID格式非法"},
     },
 )
+@monitor_performance("clear_history")
 async def clear_history(session_id: str, request: Request) -> DeleteResponse:
     await delete_thread(request.app.state.checkpointer, session_id)
     return DeleteResponse(status="deleted", session_id=session_id)
+
+
+@app.get(
+    "/api/v1/monitoring/metrics",
+    tags=["系统"],
+    summary="性能监控指标(JSON)",
+    description="返回请求量、响应时间、向量检索耗时、LLM 耗时与 Token、知识库文档/分块统计。",
+    responses={200: {"description": "监控指标 JSON"}},
+)
+@monitor_performance("metrics_json")
+async def get_metrics() -> dict:
+    return monitoring_service.get_metrics_dict()
+
+
+@app.get(
+    "/metrics",
+    tags=["系统"],
+    summary="Prometheus 指标",
+    description="以 Prometheus 文本格式导出指标，供 Prometheus 抓取。此接口无需 API-Key。",
+    responses={200: {"description": "Prometheus 文本格式指标"}},
+)
+@monitor_performance("metrics_prometheus")
+async def get_prometheus_metrics() -> PlainTextResponse:
+    return PlainTextResponse(
+        monitoring_service.to_prometheus(),
+        media_type="text/plain; version=0.0.4; charset=utf-8",
+    )

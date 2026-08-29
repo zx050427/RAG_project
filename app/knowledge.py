@@ -15,6 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.db import DocumentHash
+from app.monitoring import MonitoringService
 from app.schemas import DocumentInfo, IngestResult
 
 SUPPORTED_EXTENSIONS = ("txt", "md", "markdown", "pdf", "docx")
@@ -86,12 +87,14 @@ class KnowledgeService:
         session_factory: sessionmaker[Session],
         max_split_chars: int,
         operator: str = "客户",
+        monitoring: MonitoringService | None = None,
     ) -> None:
         self.vector_store = vector_store
         self.splitter = splitter
         self.session_factory = session_factory
         self.max_split_chars = max_split_chars
         self.operator = operator
+        self.monitoring = monitoring
 
     def is_duplicate(self, digest: str) -> bool:
         with self.session_factory() as s:
@@ -152,6 +155,7 @@ class KnowledgeService:
                 )
             )
 
+        self.refresh_monitoring_stats()
         return IngestResult(
             status="created",
             sha256=digest,
@@ -182,6 +186,7 @@ class KnowledgeService:
         """
         # 先删向量库中该文档的所有分块(metadata.sha256 匹配)
         self.vector_store.delete(where={"sha256": digest})
+        deleted = False
         with self.session_factory() as s, s.begin():
             row = s.scalars(
                 select(DocumentHash).where(DocumentHash.sha256 == digest)
@@ -189,4 +194,17 @@ class KnowledgeService:
             if row is None:
                 return False
             s.delete(row)
-            return True
+            deleted = True
+        if deleted:
+            self.refresh_monitoring_stats()
+        return True
+
+    def refresh_monitoring_stats(self) -> None:
+        """把文档数/分块数同步到监控服务(入库、删除后调用)。"""
+        if self.monitoring is None:
+            return
+        docs = self.list_documents()
+        self.monitoring.update_knowledge_stats(
+            doc_count=len(docs),
+            chunk_count=sum(d.chunk_count for d in docs),
+        )

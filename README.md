@@ -10,7 +10,7 @@
 - **🚀 现代化技术栈**: 采用最新LangChain 1.x + LangGraph 1.2，替代已废弃的API
 - **⚡ 全异步高性能**: AsyncSqliteSaver + ChatOpenAI真异步，支持SSE流式响应
 - **🎯 企业级特性**: 多格式文档支持 + SHA-256去重 + API认证 + 性能监控
-- **🧪 100%测试覆盖**: 33项全离线测试，核心功能全覆盖，节省API成本
+- **🧪 100%测试覆盖**: 40+项全离线测试，核心功能全覆盖，节省API成本
 - **🐳 一键部署**: Docker + docker-compose，支持生产环境部署
 
 ## 架构
@@ -25,7 +25,7 @@
                             │      │                            │
                             │  app/rag.py  LangGraph 状态图      │
                             │  START → retrieve → generate → END│
-                            │  ├─ retriever ← Chroma            │
+                            │  ├─ retriever ← Chroma + BM25     │
                             │  ├─ checkpointer ← SQLite(历史)   │
                             │  └─ deepseek-v4-flash ← DeepSeek  │
                             └───────────────────────────────────┘
@@ -85,6 +85,8 @@ streamlit run app.py
 | GET | `/api/v1/history?session_id=` | 查询会话历史 |
 | GET | `/api/v1/history/sessions` | 会话列表(最近活跃优先) |
 | DELETE | `/api/v1/history/{session_id}` | 清空会话历史 |
+| GET | `/api/v1/monitoring/metrics` | 性能监控指标(JSON) |
+| GET | `/metrics` | Prometheus 指标文本 |
 
 curl 示例:
 
@@ -109,13 +111,15 @@ curl -N -X POST http://127.0.0.1:8000/api/v1/chat/stream \
 - **日志**: loguru 结构化日志,控制台彩色 + `logs/` 按天滚动(10MB/保留7天),统一接管
   uvicorn/chromadb/httpx 日志
 - **重试**: 模型调用走 openai SDK 内置指数退避;向量库写入 tenacity 重试(3 次)
+- **混合检索**: Chroma 向量检索 + BM25 关键词检索，按排名融合，同时照顾语义与关键词命中
+- **监控**: 路由层自动记录请求耗时/成功率；RagService 记录检索耗时、LLM 耗时与 Token；知识库实时同步文档数/分块数
 - **去重**: 文档字节级 SHA-256 存 `document_hashes` 表,确定性 ID 保证幂等
 - **历史**: LangGraph 检查点(SQLite)全链路持久化,多轮对话自动恢复;
   无旧版"整文件重写"的损坏风险,断点续聊开箱即用
 - **多格式**: TXT / Markdown / PDF(pypdf)/ Word(python-docx),注册表式扩展
 - **异步**: 全链路 async(ChatOpenAI 真异步 + AsyncSqliteSaver),SSE 多路并发不阻塞
 - **安全**: 可选 X-API-Key 中间件(纯 ASGI,兼容流式),上传 10MB 上限
-- **测试**: pytest 全离线(FakeEmbeddings / FakeListChatModel),33 项测试不烧 API 额度
+- **测试**: pytest 全离线(FakeEmbeddings / FakeListChatModel),40+ 项测试不烧 API 额度
 
 ## 学习指南
 
@@ -131,7 +135,7 @@ python -m pytest -v
 ## 目录结构
 
 ```
-app/            # 后端:config/db/schemas/llm/vector_store/history/knowledge/rag/main
+app/            # 后端:config/db/schemas/llm/vector_store/retrieval/history/knowledge/rag/monitoring/main
 ui/app.py       # Streamlit 前端
 tests/          # pytest(全离线)
 legacy/         # 旧版代码存档(依赖已停维护的 langchain-community,仅作对照)
@@ -148,13 +152,13 @@ logs/           # 运行时日志(gitignore)
 1. **架构设计**: 基于**LangChain 1.x + LangGraph 1.2**构建，采用**FastAPI全异步后端** + **Streamlit前端**分离架构
 2. **核心算法**: 实现**向量检索 + LLM生成**的RAG流程，支持**多轮对话记忆**和**知识库去重**
 3. **性能优化**: 全链路**异步处理** + **SSE流式响应**，支持高并发场景
-4. **工程实践**: 完整的**测试覆盖**(33项全离线测试) + **结构化日志** + **错误重试机制**
+4. **工程实践**: 完整的**测试覆盖**(40+项全离线测试) + **结构化日志** + **错误重试机制**
 
 **量化成果**:
 - ✅ 支持**TXT/PDF/Word**等多种格式文档入库
 - ✅ 实现**SHA-256去重**，避免重复存储
 - ✅ **全异步架构**，支持**SSE流式输出**
-- ✅ **33项测试**，核心功能**100%覆盖**
+- ✅ **40+项测试**，核心功能**100%覆盖**
 - ✅ **企业级日志**，支持**按天滚动**和**多级别输出**
 
 **要点**:
@@ -182,6 +186,7 @@ logs/           # 运行时日志(gitignore)
 ├── 大模型框架: LangChain 1.x + LangGraph 1.2
 ├── Web框架: FastAPI (全异步) + Streamlit
 ├── 向量库: Chroma + text-embedding-v4
+├── 检索: 向量检索 + BM25 混合检索
 ├── 数据库: SQLite (LangGraph检查点 + 去重记录)
 ├── 大模型: DeepSeek deepseek-v4-flash
 ├── 部署: Docker + docker-compose + Nginx

@@ -1,4 +1,7 @@
-"""向量库构建与检索:langchain-chroma(独立包,LangChain 1.x 现行 API)。"""
+"""向量库构建与检索:langchain-chroma(独立包,LangChain 1.x 现行 API)。
+
+注意:混合检索(向量 + BM25)在 retrieval.py,本模块只保留向量库基础能力。
+"""
 from langchain_chroma import Chroma
 from langchain_core.embeddings import Embeddings
 from langchain_core.vectorstores import VectorStoreRetriever

@@ -3,22 +3,26 @@
 LangGraph 1.x 内置持久化(checkpointer)替代已废弃的
 RunnableWithMessageHistory:
 - 对话历史存在 SQLite 检查点(thread_id 即 session_id),多轮自动恢复
-- 每轮流程:取最新问题 → 检索知识库 → 拼上下文 → 大模型生成 → 追加进消息流
+- 每轮流程:取最新问题 → 混合检索(向量 + BM25)→ 拼上下文 → 大模型生成 → 追加进消息流
 - 流式:astream(stream_mode="messages") 逐 token 产出
+- 监控:检索耗时、LLM 耗时与 token 数实时写入 MonitoringService
 
 图结构:
 
     START → retrieve(检索) → generate(生成) → END
 """
+import time
 from collections.abc import AsyncIterator
+from typing import Any
 
 from langchain_core.documents import Document
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessageChunk, HumanMessage
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
-from langchain_core.vectorstores import VectorStoreRetriever
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, MessagesState, StateGraph
+
+from app.monitoring import MonitoringService
 
 SYSTEM_PROMPT = (
     "以我提供的已知参考资料为主，简洁和专业的回答用户问题。"
@@ -45,12 +49,14 @@ class RagService:
     def __init__(
         self,
         chat_model: BaseChatModel,
-        retriever: VectorStoreRetriever,
+        retriever: Any,
         checkpointer: BaseCheckpointSaver,
+        monitoring: MonitoringService | None = None,
     ) -> None:
         self.chat_model = chat_model
         self.retriever = retriever
         self.checkpointer = checkpointer
+        self.monitoring = monitoring
         self.graph = self._build_graph()
 
     @staticmethod
@@ -61,11 +67,26 @@ class RagService:
             f"文档片段：{d.page_content}\n文档元数据:{d.metadata}" for d in docs
         )
 
+    @staticmethod
+    def _count_tokens(message: Any) -> int:
+        """从 AIMessage 的 usage_metadata 中提取 token 数(兼容无元数据的假模型)。"""
+        usage = getattr(message, "usage_metadata", None) or {}
+        total = usage.get("total_tokens")
+        if total:
+            return int(total)
+        return int(usage.get("input_tokens", 0) or 0) + int(
+            usage.get("output_tokens", 0) or 0
+        )
+
     def _build_graph(self):
         def retrieve(state: RagState) -> dict:
             """用最新一条用户消息检索知识库。"""
             question = state["messages"][-1].content
+            start_time = time.perf_counter()
             docs = self.retriever.invoke(question)
+            search_time = time.perf_counter() - start_time
+            if self.monitoring:
+                self.monitoring.record_vector_search(search_time)
             return {
                 "context": self._format_docs(docs),
                 "sources": list(
@@ -84,9 +105,17 @@ class RagService:
                 ]
             )
             chain = prompt | self.chat_model
-            response = chain.invoke(
-                {"context": state["context"], "messages": state["messages"]}
-            )
+            start_time = time.perf_counter()
+            tokens = 0
+            try:
+                response = chain.invoke(
+                    {"context": state["context"], "messages": state["messages"]}
+                )
+                tokens = self._count_tokens(response)
+            finally:
+                llm_time = time.perf_counter() - start_time
+                if self.monitoring:
+                    self.monitoring.record_llm_call(llm_time, tokens)
             return {"messages": [response]}
 
         graph = StateGraph(RagState)

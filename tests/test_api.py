@@ -12,6 +12,7 @@ import pytest_asyncio
 import app.main as main_mod
 from app.history import build_checkpointer
 from app.knowledge import KnowledgeService, build_splitter
+from app.monitoring import monitoring_service
 from app.rag import RagService
 
 STATE_ATTRS = (
@@ -22,6 +23,7 @@ STATE_ATTRS = (
     "vector_store",
     "rag_service",
     "knowledge_service",
+    "monitoring_service",
 )
 
 
@@ -31,6 +33,7 @@ async def api_client(
 ):
     """fake 服务注入 app.state,应用跑在测试自身的事件循环里。"""
     monkeypatch.setattr(main_mod, "get_settings", lambda: tmp_settings)
+    monitoring_service.reset()
 
     conn, checkpointer = await build_checkpointer(tmp_settings.sqlite_path)
 
@@ -66,6 +69,7 @@ async def api_client(
     for attr in STATE_ATTRS:
         if hasattr(state, attr):
             delattr(state, attr)
+    monitoring_service.reset()
 
 
 async def test_health(api_client):
@@ -210,6 +214,20 @@ async def test_validation_422_chinese(api_client):
     body = resp.json()
     assert "校验失败" in body["detail"] or body["errors"]
     assert any("长度" in e["错误"] for e in body.get("errors", []))
+
+
+async def test_metrics_endpoints(api_client):
+    json_resp = await api_client.get("/api/v1/monitoring/metrics")
+    assert json_resp.status_code == 200
+    body = json_resp.json()
+    assert "requests" in body
+    assert "vector_search" in body
+    assert "llm_calls" in body
+    assert "knowledge_base" in body
+
+    prom_resp = await api_client.get("/metrics")
+    assert prom_resp.status_code == 200
+    assert "rag_requests_total" in prom_resp.text
 
 
 def test_lifespan_smoke(monkeypatch, tmp_settings, tmp_path):

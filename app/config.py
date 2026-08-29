@@ -45,6 +45,8 @@ class Settings(BaseSettings):
 
     # ---- 检索 ----
     similarity_top_k: int = 3  # 检索返回的文档数量
+    hybrid_search_enabled: bool = True  # True=向量+BM25 混合检索
+    bm25_top_k: int = 3  # BM25 关键词检索取前 N 条参与融合
 
     # ---- 存储路径(全部落在项目根下,与 cwd 无关)----
     data_dir: Path = BASE_DIR / "data"

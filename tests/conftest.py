@@ -17,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from app.config import Settings
 from app.db import build_session_factory, create_db_engine, init_db
 from app.history import build_checkpointer
+from app.monitoring import monitoring_service
 from app.vector_store import build_vector_store
 
 

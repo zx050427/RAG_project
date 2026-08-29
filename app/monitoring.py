@@ -5,6 +5,7 @@
 - 支持实时指标采集和导出
 - 可与Prometheus/Grafana集成
 """
+import asyncio
 import time
 from collections import defaultdict
 from contextlib import contextmanager
@@ -61,6 +62,11 @@ class MonitoringService:
     def __init__(self) -> None:
         self._metrics = Metrics()
         self._operation_times: defaultdict[str, list[float]] = defaultdict(list)
+
+    def reset(self) -> None:
+        """清空全部指标(测试或重新计费周期使用)。"""
+        self._metrics = Metrics()
+        self._operation_times.clear()
 
     @contextmanager
     def track_operation(self, operation_name: str):
@@ -142,7 +148,39 @@ class MonitoringService:
                 "documents": m.document_count,
                 "chunks": m.chunk_count,
             },
+            "operations": {
+                name: {
+                    "count": len(times),
+                    "avg_time": sum(times) / len(times) if times else 0.0,
+                }
+                for name, times in self._operation_times.items()
+            },
         }
+
+    def to_prometheus(self) -> str:
+        """导出 Prometheus 文本格式，便于被 Prometheus 抓取。"""
+        m = self._metrics
+        lines = [
+            "# HELP rag_requests_total 总请求数",
+            "# TYPE rag_requests_total counter",
+            f"rag_requests_total {m.total_requests}",
+            f"rag_requests_successful {m.successful_requests}",
+            f"rag_requests_failed {m.failed_requests}",
+            f"rag_request_success_rate {m.successful_requests / m.total_requests if m.total_requests else 0}",
+            "# HELP rag_response_time_avg_seconds 平均响应时间",
+            f"rag_response_time_avg_seconds {m.avg_response_time:.6f}",
+            f"rag_response_time_p50_seconds {m.p50_response_time:.6f}",
+            f"rag_response_time_p95_seconds {m.p95_response_time:.6f}",
+            f"rag_response_time_p99_seconds {m.p99_response_time:.6f}",
+            f"rag_vector_search_count {m.vector_search_count}",
+            f"rag_vector_search_avg_seconds {m.avg_vector_search_time:.6f}",
+            f"rag_llm_call_count {m.llm_call_count}",
+            f"rag_llm_avg_seconds {m.avg_llm_call_time:.6f}",
+            f"rag_llm_total_tokens {m.total_tokens}",
+            f"rag_document_count {m.document_count}",
+            f"rag_chunk_count {m.chunk_count}",
+        ]
+        return "\n".join(lines) + "\n"
 
 
 # 全局监控服务实例
@@ -186,8 +224,6 @@ def monitor_performance(operation_name: str = "operation"):
                     raise e
 
         # 检测函数是否为协程函数
-        import asyncio
-
         if asyncio.iscoroutinefunction(func):
             return async_wrapper
         else:
