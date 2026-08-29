@@ -2,6 +2,7 @@
 
 运行:streamlit run ui/app.py(需先启动后端:uvicorn app.main:app --port 8000)
 """
+
 import sys
 from pathlib import Path
 
@@ -28,9 +29,7 @@ if settings.api_key:  # 后端启用 X-API-Key 校验时自动携带
 # 注意 httpx 0.28 要求:要么给默认值,要么四个参数(connect/read/write/pool)齐全
 STREAM_TIMEOUT = httpx.Timeout(10.0, read=None)
 
-st.set_page_config(
-    page_title="RAG 智能客服", page_icon="🤖", layout="wide"
-)
+st.set_page_config(page_title="RAG 智能客服", page_icon="🤖", layout="wide")
 
 
 # ================= 自定义样式 =================
@@ -60,6 +59,13 @@ st.markdown(
         max-width: 1180px;
         padding-top: 2rem;
         padding-bottom: 3rem;
+    }
+    /* 输入表单去掉外框,恢复朴素样式 */
+    [data-testid="stForm"] {
+        border: none !important;
+        background: transparent !important;
+        box-shadow: none !important;
+        padding: 0 !important;
     }
 
     /* 侧边栏背景 */
@@ -93,9 +99,6 @@ st.markdown(
     [data-testid="stChatMessage"] {
         border-radius: 16px !important;
         padding: 12px 16px !important;
-        box-shadow: 0 8px 24px rgba(28, 34, 82, .06);
-        border: 1px solid #e3e7f5;
-        background: #ffffff;
         margin-bottom: .35rem;
     }
     [data-testid="stChatMessage"] p,
@@ -222,7 +225,9 @@ def _api_health() -> tuple[bool, int]:
 with st.sidebar:
     st.markdown("## 🤖 RAG 智能客服")
     page = st.radio(
-        "功能导航", ["智能客服", "知识库管理"], label_visibility="collapsed"
+        "功能导航",
+        ["智能客服", "知识库管理", "性能监控"],
+        label_visibility="collapsed",
     )
 
     # 后端在线状态
@@ -252,8 +257,7 @@ with st.sidebar:
                 timeout=10,
             )
             st.session_state["sessions_cache"] = (
-                resp.json().get("session_ids", [])
-                if resp.status_code == 200 else []
+                resp.json().get("session_ids", []) if resp.status_code == 200 else []
             )
         sessions = st.session_state["sessions_cache"]
     except Exception:
@@ -351,11 +355,11 @@ with st.sidebar:
 # ================= 智能客服页 =================
 if page == "智能客服":
     st.title("智能客服")
-    st.caption("基于企业知识库的 RAG 智能问答助手")
+    st.caption("基于本地知识库的 RAG 智能问答助手")
 
     if "message" not in st.session_state:
         st.session_state["message"] = [
-            {"role": "assistant", "content": "你好,有什么可以帮助你?"}
+            {"role": "assistant", "content": "你好,有什么可以帮助你的吗?"}
         ]
 
     # 输出历史消息
@@ -370,9 +374,16 @@ if page == "智能客服":
         with st.chat_message(display_role, avatar=avatar):
             st.markdown(message.get("content", ""))
 
-    prompt = st.chat_input("请输入你的问题…")
+    with st.form("chat_form", clear_on_submit=True):
+        input_col, send_col = st.columns([5, 1])
+        prompt = input_col.text_input(
+            "输入问题",
+            placeholder="请输入你的问题…",
+            label_visibility="collapsed",
+        )
+        submitted = send_col.form_submit_button("发送", use_container_width=True)
 
-    if prompt:
+    if submitted and prompt:
         if not session_id:
             st.error("请先在左侧输入会话ID")
             st.stop()
@@ -399,14 +410,14 @@ if page == "智能客服":
                     timeout=STREAM_TIMEOUT,
                 ) as resp:
                     if resp.status_code != 200:
-                        stream_error_text = f"后端返回错误 {resp.status_code}: {resp.text}"
+                        stream_error_text = (
+                            f"后端返回错误 {resp.status_code}: {resp.text}"
+                        )
                         st.error(stream_error_text)
                     else:
                         with st.chat_message("assistant", avatar="🤖"):
                             st.write_stream(
-                                capture(
-                                    _parse_sse(resp, sources_out=sources_list)
-                                )
+                                capture(_parse_sse(resp, sources_out=sources_list))
                             )
             except Exception as e:
                 stream_error_text = f"连接后端失败,请确认 API 已启动: {e}"
@@ -433,7 +444,7 @@ if page == "智能客服":
 # ================= 知识库管理页 =================
 if page == "知识库管理":
     st.title("知识库管理")
-    st.caption("上传文档，构建并维护企业知识底座")
+    st.caption("上传文档，构建并维护本地知识底座")
 
     # 统计卡片
     try:
@@ -521,3 +532,77 @@ if page == "知识库管理":
                             st.error(f"连接失败: {e}")
     else:
         st.info("暂无文档,请上传")
+
+
+# ================= 性能监控页 =================
+if page == "性能监控":
+    st.title("性能监控")
+    st.caption("数据来自后端 /api/v1/monitoring/metrics 与 /metrics")
+
+    if st.button("🔄 刷新指标", use_container_width=True):
+        st.rerun()
+
+    try:
+        resp = httpx.get(
+            f"{API_BASE}/api/v1/monitoring/metrics",
+            headers=api_headers(),
+            timeout=10,
+        )
+        if resp.status_code != 200:
+            st.error(f"获取监控指标失败: {resp.text}")
+            st.stop()
+
+        data = resp.json()
+        requests = data.get("requests", {})
+        times = data.get("response_times", {})
+        vector_search = data.get("vector_search", {})
+        llm_calls = data.get("llm_calls", {})
+        streams = data.get("streams", {})
+        knowledge_base = data.get("knowledge_base", {})
+
+        col1, col2, col3, col4 = st.columns(4)
+        col1.metric("总请求", requests.get("total", 0))
+        col2.metric("成功率", f"{requests.get('success_rate', 0):.1%}")
+        col3.metric("P95 响应", f"{times.get('p95', 0) * 1000:.0f} ms")
+        col4.metric("总 Token", llm_calls.get("total_tokens", 0))
+
+        col1, col2, col3, col4 = st.columns(4)
+        col1.metric("检索次数", vector_search.get("count", 0))
+        col2.metric("平均检索", f"{vector_search.get('avg_time', 0) * 1000:.1f} ms")
+        col3.metric("LLM 调用", llm_calls.get("count", 0))
+        col4.metric("平均 LLM", f"{llm_calls.get('avg_time', 0) * 1000:.1f} ms")
+
+        col1, col2 = st.columns(2)
+        col1.metric("流式调用", streams.get("count", 0))
+        col2.metric("流式失败", streams.get("failed", 0))
+
+        col1, col2 = st.columns(2)
+        col1.metric("文档数", knowledge_base.get("documents", 0))
+        col2.metric("分块数", knowledge_base.get("chunks", 0))
+
+        st.divider()
+        st.subheader("接口耗时明细")
+        operations = data.get("operations", {})
+        if operations:
+            rows = [
+                {
+                    "接口": name,
+                    "次数": stats.get("count", 0),
+                    "平均耗时(ms)": round(stats.get("avg_time", 0) * 1000, 1),
+                }
+                for name, stats in operations.items()
+            ]
+            st.dataframe(rows, use_container_width=True)
+        else:
+            st.info("暂无接口调用记录")
+
+        st.divider()
+        with st.expander("查看 Prometheus 原始指标"):
+            prom_resp = httpx.get(
+                f"{API_BASE}/metrics",
+                headers=api_headers(),
+                timeout=10,
+            )
+            st.code(prom_resp.text, language="text")
+    except Exception as e:
+        st.error(f"连接后端失败，请确认 API 已启动: {e}")

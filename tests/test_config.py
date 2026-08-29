@@ -9,7 +9,7 @@ def test_defaults():
     assert s.similarity_top_k == 3
     assert s.hybrid_search_enabled is True
     assert s.bm25_top_k == 3
-    assert s.chat_model_name == "qwen3-max"
+    assert s.chat_model_name == "deepseek-v4-flash"
     assert s.embedding_model_name == "text-embedding-v4"
     assert s.dashscope_base_url == "https://dashscope.aliyuncs.com/compatible-mode/v1"
     assert s.api_key == ""  # 默认关闭 API-Key 校验

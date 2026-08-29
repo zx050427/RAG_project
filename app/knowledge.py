@@ -7,7 +7,7 @@ import hashlib
 import io
 from datetime import datetime
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Protocol
 
 from langchain_chroma import Chroma
 from langchain_text_splitters import RecursiveCharacterTextSplitter
@@ -23,6 +23,13 @@ SUPPORTED_EXTENSIONS = ("txt", "md", "markdown", "pdf", "docx")
 
 class UnsupportedFileTypeError(ValueError):
     """不支持的扩展名(HTTP 400 映射)。"""
+
+
+class RefreshableRetriever(Protocol):
+    """可刷新索引的检索器协议(混合检索器实现 refresh)。"""
+
+    def refresh(self) -> None:
+        ...
 
 
 def _load_plain_text(content: bytes) -> str:
@@ -88,6 +95,7 @@ class KnowledgeService:
         max_split_chars: int,
         operator: str = "客户",
         monitoring: MonitoringService | None = None,
+        retriever: RefreshableRetriever | None = None,
     ) -> None:
         self.vector_store = vector_store
         self.splitter = splitter
@@ -95,6 +103,7 @@ class KnowledgeService:
         self.max_split_chars = max_split_chars
         self.operator = operator
         self.monitoring = monitoring
+        self.retriever = retriever
 
     def is_duplicate(self, digest: str) -> bool:
         with self.session_factory() as s:
@@ -156,6 +165,8 @@ class KnowledgeService:
             )
 
         self.refresh_monitoring_stats()
+        if self.retriever:
+            self.retriever.refresh()
         return IngestResult(
             status="created",
             sha256=digest,
@@ -197,6 +208,8 @@ class KnowledgeService:
             deleted = True
         if deleted:
             self.refresh_monitoring_stats()
+            if self.retriever:
+                self.retriever.refresh()
         return True
 
     def refresh_monitoring_stats(self) -> None:

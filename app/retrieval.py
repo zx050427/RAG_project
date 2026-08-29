@@ -8,22 +8,35 @@
 import math
 import re
 from collections import Counter, defaultdict
+from collections.abc import Callable
 
 from langchain_chroma import Chroma
 from langchain_core.documents import Document
 
 _CJK_RE = re.compile(r"[\u4e00-\u9fff]+")
 _WORD_RE = re.compile(r"[a-zA-Z0-9_]+")
+_STOPWORDS = frozenset(
+    {
+        "的", "了", "吗", "呢", "啊", "吧", "呀", "是", "在", "和",
+        "与", "或", "我", "你", "他", "她", "它", "们", "这", "那",
+        "什么", "怎么", "如何", "怎样", "请", "问", "一个", "这个", "那个",
+    }
+)
 
 
 def _tokenize(text: str) -> list[str]:
     """把文本切成词;中文额外生成单字 + 二元组,提升关键词命中率。"""
     text = text.lower()
-    tokens = _WORD_RE.findall(text)
+    tokens = [t for t in _WORD_RE.findall(text) if t not in _STOPWORDS]
     for segment in _CJK_RE.findall(text):
         tokens.append(segment)
+        tokens.extend(ch for ch in segment if ch not in _STOPWORDS)  # 单字
         if len(segment) > 1:
-            tokens.extend(segment[i : i + 2] for i in range(len(segment) - 1))
+            tokens.extend(
+                bigram
+                for i in range(len(segment) - 1)
+                if (bigram := segment[i : i + 2]) not in _STOPWORDS
+            )
     return tokens
 
 
@@ -36,9 +49,8 @@ class BM25Index:
         k1: float = 1.5,
         b: float = 0.75,
     ) -> None:
-        self.corpus = documents
-        self.doc_tokens = [_tokenize(doc) for doc in documents]
-        self.doc_lengths = [len(tokens) for tokens in self.doc_tokens]
+        tokenized_docs = [_tokenize(doc) for doc in documents]
+        self.doc_lengths = [len(tokens) for tokens in tokenized_docs]
         self.avg_doc_length = (
             sum(self.doc_lengths) / len(documents) if documents else 0.0
         )
@@ -46,7 +58,7 @@ class BM25Index:
         self.b = b
 
         doc_freq: Counter[str] = Counter()
-        for tokens in self.doc_tokens:
+        for tokens in tokenized_docs:
             doc_freq.update(set(tokens))
         self.doc_freq = doc_freq
         n_docs = max(len(documents), 1)
@@ -54,36 +66,33 @@ class BM25Index:
             token: math.log(1 + (n_docs - freq + 0.5) / (freq + 0.5))
             for token, freq in doc_freq.items()
         }
+        # 倒排索引:token -> [(文档下标, 词频)]，避免每次查询扫描全部文档
+        self.postings: dict[str, list[tuple[int, int]]] = defaultdict(list)
+        for idx, tokens in enumerate(tokenized_docs):
+            for token, tf in Counter(tokens).items():
+                self.postings[token].append((idx, tf))
 
     def search(self, query: str, k: int = 3) -> list[tuple[int, float]]:
         """返回 [(文档下标, BM25 分数)]，按分数从高到低。"""
         query_tokens = _tokenize(query)
         query_freq = Counter(query_tokens)
-        scores: list[tuple[int, float]] = []
+        doc_scores: dict[int, float] = defaultdict(float)
 
-        for idx, tokens in enumerate(self.doc_tokens):
-            doc_len = self.doc_lengths[idx]
-            score = 0.0
-            for token, qf in query_freq.items():
-                tf = tokens.count(token)
-                if not tf or token not in self.idf:
-                    continue
+        for token, qf in query_freq.items():
+            if token not in self.postings:
+                continue
+            idf = self.idf[token]
+            for idx, tf in self.postings[token]:
+                doc_len = self.doc_lengths[idx]
                 if self.avg_doc_length > 0:
                     denominator = tf + self.k1 * (
                         1 - self.b + self.b * doc_len / self.avg_doc_length
                     )
                 else:
                     denominator = tf + self.k1
-                score += (
-                    self.idf[token]
-                    * qf
-                    * tf
-                    * (self.k1 + 1)
-                    / denominator
-                )
-            if score > 0:
-                scores.append((idx, score))
+                doc_scores[idx] += idf * qf * tf * (self.k1 + 1) / denominator
 
+        scores = [(idx, score) for idx, score in doc_scores.items() if score > 0]
         scores.sort(key=lambda item: item[1], reverse=True)
         return scores[:k]
 
@@ -99,6 +108,7 @@ class HybridRetriever:
         top_k: int | None = None,
         vector_weight: float = 0.6,
         bm25_weight: float = 0.4,
+        reranker: Callable[[str, list[Document]], list[Document]] | None = None,
     ) -> None:
         self.vector_store = vector_store
         self.vector_k = vector_k
@@ -106,11 +116,16 @@ class HybridRetriever:
         self.top_k = top_k or max(vector_k, bm25_k)
         self.vector_weight = vector_weight
         self.bm25_weight = bm25_weight
+        self.reranker = reranker
 
         self._bm25: BM25Index | None = None
         self._bm25_docs: list[str] = []
         self._bm25_metas: list[dict] = []
         self._corpus_count: int | None = None
+
+    def refresh(self) -> None:
+        """强制下一次查询重建 BM25 索引(知识库增删后调用)。"""
+        self._corpus_count = None
 
     def _refresh_bm25(self) -> None:
         """文档集合变化时重建 BM25 索引(懒加载,避免每次请求全量重建)。"""
@@ -128,16 +143,21 @@ class HybridRetriever:
 
     @staticmethod
     def _doc_key(doc: Document) -> str:
+        # 同一文档的多个分块 sha256 相同,必须叠加分块内容做区分,避免融合时丢分块
         return (
-            doc.metadata.get("sha256")
-            or doc.metadata.get("source")
-            or doc.page_content[:120]
+            f"{doc.metadata.get('sha256', '')}|"
+            f"{doc.metadata.get('source', '')}|"
+            f"{doc.page_content[:120]}"
         )
 
     def _bm25_key(self, idx: int) -> str:
         meta = self._bm25_metas[idx] if idx < len(self._bm25_metas) else {}
         meta = meta or {}
-        return meta.get("sha256") or meta.get("source") or self._bm25_docs[idx][:120]
+        return (
+            f"{meta.get('sha256', '')}|"
+            f"{meta.get('source', '')}|"
+            f"{self._bm25_docs[idx][:120]}"
+        )
 
     def _fuse(
         self,
@@ -181,7 +201,10 @@ class HybridRetriever:
         bm25_results = (
             self._bm25.search(query, k=self.bm25_k) if self._bm25 else []
         )
-        return self._fuse(vector_results, bm25_results)
+        candidates = self._fuse(vector_results, bm25_results)
+        if self.reranker:
+            return self.reranker(query, candidates)
+        return candidates
 
 
 def build_hybrid_retriever(
@@ -189,6 +212,7 @@ def build_hybrid_retriever(
     vector_k: int,
     bm25_k: int | None = None,
     top_k: int | None = None,
+    reranker: Callable[[str, list[Document]], list[Document]] | None = None,
 ) -> HybridRetriever:
     """创建混合检索器(向量 + BM25)。"""
     return HybridRetriever(
@@ -196,4 +220,5 @@ def build_hybrid_retriever(
         vector_k=vector_k,
         bm25_k=bm25_k or vector_k,
         top_k=top_k,
+        reranker=reranker,
     )

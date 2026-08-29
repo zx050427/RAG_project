@@ -223,7 +223,13 @@ async def test_metrics_endpoints(api_client):
     assert "requests" in body
     assert "vector_search" in body
     assert "llm_calls" in body
+    assert "streams" in body
     assert "knowledge_base" in body
+
+    # 监控接口自身不应污染请求统计
+    first_total = body["requests"]["total"]
+    second = await api_client.get("/api/v1/monitoring/metrics")
+    assert second.json()["requests"]["total"] == first_total
 
     prom_resp = await api_client.get("/metrics")
     assert prom_resp.status_code == 200

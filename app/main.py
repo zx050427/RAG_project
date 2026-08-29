@@ -1,4 +1,4 @@
-"""FastAPI 应用:企业级 RAG 智能客服 REST API。
+"""FastAPI 应用:生产级 RAG 智能客服 REST API。
 
 启动装配(lifespan):日志 → SQLite(去重表 + LangGraph 检查点)→ Chroma
 → 模型单例 → RagService / KnowledgeService 挂 app.state。
@@ -9,6 +9,7 @@
 """
 
 import json
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -78,6 +79,7 @@ async def lifespan(app: FastAPI):
         )
         app.state.vector_store = build_vector_store(s, get_embeddings())
         app.state.monitoring_service = monitoring_service
+        monitoring_service.load(s.data_dir / "metrics.json")
         retriever = (
             build_hybrid_retriever(
                 app.state.vector_store,
@@ -99,10 +101,12 @@ async def lifespan(app: FastAPI):
             app.state.session_factory,
             s.max_split_chars,
             monitoring=monitoring_service,
+            retriever=retriever if s.hybrid_search_enabled else None,
         )
         app.state.knowledge_service.refresh_monitoring_stats()
     yield
     logger.info("应用关闭")
+    monitoring_service.persist(force=True)
     if getattr(app.state, "checkpoint_conn", None):
         await app.state.checkpoint_conn.close()
     if getattr(app.state, "engine", None):
@@ -130,19 +134,120 @@ _TAGS = [
 ]
 
 CUSTOM_SWAGGER_CSS = """
-:root { --brand: #5b6cff; --dark: #171a33; }
-.swagger-ui .topbar { background: linear-gradient(90deg, #171a33 0%, #5b6cff 100%); }
-.swagger-ui .topbar .download-url-wrapper .select-label { color: #fff; }
-.swagger-ui .info .title { color: #1f2430; }
-.swagger-ui .info .title small { background: #5b6cff; }
-.swagger-ui .opblock-tag { border-bottom: 1px solid #e3e7f5; }
-.swagger-ui .opblock.opblock-get { border-color: #5b6cff; background: #f6f7ff; }
-.swagger-ui .opblock.opblock-post { border-color: #0ca678; background: #f2fcf9; }
-.swagger-ui .opblock.opblock-delete { border-color: #e05561; background: #fff5f6; }
-.swagger-ui .btn.execute { background: #5b6cff; border-color: #5b6cff; }
-.swagger-ui .btn.execute:disabled { background: #aab0e8; border-color: #aab0e8; }
-.swagger-ui .model-box { background: #f8f9ff; }
-.swagger-ui table.model tbody tr td { background: #f8f9ff; }
+:root {
+  --brand: #5b6cff;
+  --brand-2: #9a6bff;
+  --dark: #141a33;
+  --card-bg: #ffffff;
+  --border: #e5e9f5;
+  --text: #1f2430;
+  --muted: #69708c;
+}
+body {
+  font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  background: #f4f6fc;
+}
+.swagger-ui .topbar {
+  background: linear-gradient(135deg, #141a33 0%, #3b4adf 55%, #9a6bff 100%);
+  padding: 14px 0;
+  box-shadow: 0 4px 20px rgba(20, 26, 51, .25);
+}
+.swagger-ui .topbar .topbar-wrapper {
+  max-width: 1460px;
+  margin: 0 auto;
+}
+.swagger-ui .topbar .topbar-wrapper a { max-width: none; }
+.swagger-ui .topbar .topbar-wrapper .link {
+  font-size: 22px;
+  font-weight: 800;
+  color: #fff;
+}
+.swagger-ui .topbar .download-url-wrapper { display: none; }
+.swagger-ui .info {
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  padding: 24px 28px;
+  margin: 24px 0;
+  box-shadow: 0 12px 32px rgba(31, 36, 48, .06);
+}
+.swagger-ui .info .title { color: var(--text); font-weight: 800; }
+.swagger-ui .info .title small {
+  background: linear-gradient(135deg, var(--brand), var(--brand-2));
+}
+.swagger-ui .info .description { color: #4a5068; line-height: 1.8; }
+.swagger-ui .scheme-container {
+  background: transparent;
+  box-shadow: none;
+  margin: 0;
+  padding: 12px 0;
+}
+.swagger-ui .opblock-tag {
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 14px 18px !important;
+  margin: 12px 0;
+  box-shadow: 0 6px 18px rgba(31, 36, 48, .04);
+  font-size: 18px;
+}
+.swagger-ui .opblock-tag:hover { border-color: #b9c2ff; }
+.swagger-ui .opblock {
+  border-radius: 12px;
+  box-shadow: 0 6px 18px rgba(31, 36, 48, .05);
+  border: 1px solid transparent;
+  margin: 10px 0;
+  overflow: hidden;
+  transition: transform .12s ease, box-shadow .12s ease;
+}
+.swagger-ui .opblock:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 10px 24px rgba(31, 36, 48, .10);
+}
+.swagger-ui .opblock.opblock-get {
+  border-color: var(--brand);
+  background: linear-gradient(180deg, #f8f9ff, #fff);
+}
+.swagger-ui .opblock.opblock-post {
+  border-color: #0ca678;
+  background: linear-gradient(180deg, #f4fcf9, #fff);
+}
+.swagger-ui .opblock.opblock-delete {
+  border-color: #e05561;
+  background: linear-gradient(180deg, #fff5f6, #fff);
+}
+.swagger-ui .opblock .opblock-summary-method { border-radius: 8px; font-weight: 700; }
+.swagger-ui .opblock-summary { padding: 12px 14px; }
+.swagger-ui .opblock-summary-operation-id { color: var(--muted); }
+.swagger-ui .btn { border-radius: 10px; font-weight: 600; }
+.swagger-ui .btn.execute {
+  background: linear-gradient(135deg, var(--brand), var(--brand-2));
+  border-color: transparent;
+  box-shadow: 0 6px 14px rgba(91, 108, 255, .25);
+}
+.swagger-ui .btn.execute:disabled { background: #b9bfe8; box-shadow: none; }
+.swagger-ui .btn.cancel,
+.swagger-ui .btn.authorize { border-color: #c7cdf0; color: #3b4adf; }
+.swagger-ui table.model tbody tr td,
+.swagger-ui .model-box,
+.swagger-ui .model { background: #f8f9ff; }
+.swagger-ui .model-box { border-radius: 10px; }
+.swagger-ui code,
+.swagger-ui .model { font-family: "Cascadia Code", Consolas, monospace; }
+.swagger-ui .highlight-code,
+.swagger-ui .microlight {
+  background: var(--dark) !important;
+  color: #e6e8f5;
+  border-radius: 10px;
+}
+.swagger-ui .response-col_description .markdown,
+.swagger-ui .parameter__name { font-size: 13px; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { background: #b9c2ff; border-radius: 8px; }
+::-webkit-scrollbar-track { background: transparent; }
+@media (max-width: 900px) {
+  .swagger-ui .info { padding: 18px; }
+}
 """
 
 app = FastAPI(
@@ -331,18 +436,33 @@ def _sse(data: dict) -> str:
 @monitor_performance("chat_stream")
 async def chat_stream(req: ChatRequest, request: Request) -> StreamingResponse:
     async def event_stream():
+        # 记录真实流式传输总时长(区别于路由装饰器只记录响应建立耗时)
+        start_time = time.perf_counter()
+        success = True
         try:
             async for chunk in request.app.state.rag_service.astream_answer(
                 req.question, req.session_id
             ):
                 yield _sse({"event": "token", "data": chunk})
-            sources = await request.app.state.rag_service.aget_sources(req.session_id)
+            sources = await request.app.state.rag_service.aget_sources(
+                req.session_id
+            )
             yield _sse(
-                {"event": "done", "session_id": req.session_id, "sources": sources}
+                {
+                    "event": "done",
+                    "session_id": req.session_id,
+                    "sources": sources,
+                }
             )
         except Exception as e:
+            success = False
             logger.exception("流式调用失败 session_id={}", req.session_id)
             yield _sse({"event": "error", "data": f"模型调用失败: {e}"})
+        finally:
+            monitoring_service.record_stream(
+                stream_time=time.perf_counter() - start_time,
+                success=success,
+            )
 
     return StreamingResponse(
         event_stream(),
@@ -516,7 +636,7 @@ async def clear_history(session_id: str, request: Request) -> DeleteResponse:
     description="返回请求量、响应时间、向量检索耗时、LLM 耗时与 Token、知识库文档/分块统计。",
     responses={200: {"description": "监控指标 JSON"}},
 )
-@monitor_performance("metrics_json")
+@monitor_performance("metrics_json", count_request=False)
 async def get_metrics() -> dict:
     return monitoring_service.get_metrics_dict()
 
@@ -528,7 +648,7 @@ async def get_metrics() -> dict:
     description="以 Prometheus 文本格式导出指标，供 Prometheus 抓取。此接口无需 API-Key。",
     responses={200: {"description": "Prometheus 文本格式指标"}},
 )
-@monitor_performance("metrics_prometheus")
+@monitor_performance("metrics_prometheus", count_request=False)
 async def get_prometheus_metrics() -> PlainTextResponse:
     return PlainTextResponse(
         monitoring_service.to_prometheus(),

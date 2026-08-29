@@ -59,7 +59,7 @@ def get_embeddings() -> OpenAIEmbeddings:
         chunk_size=s.embedding_chunk_size,
         max_retries=s.llm_max_retries,
         check_embedding_ctx_length=False,
-        encoding_format="float",
+        model_kwargs={"encoding_format": "float"},
     )
 
 

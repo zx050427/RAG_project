@@ -13,6 +13,7 @@ RunnableWithMessageHistory:
 """
 import time
 from collections.abc import AsyncIterator
+from functools import lru_cache
 from typing import Any
 
 from langchain_core.documents import Document
@@ -74,9 +75,29 @@ class RagService:
         total = usage.get("total_tokens")
         if total:
             return int(total)
-        return int(usage.get("input_tokens", 0) or 0) + int(
+        counted = int(usage.get("input_tokens", 0) or 0) + int(
             usage.get("output_tokens", 0) or 0
         )
+        if counted:
+            return counted
+        # 兜底估算:用 tiktoken 按文本长度估算,保证指标里 token 数不为 0
+        content = message.content
+        if isinstance(content, list):
+            content = "".join(
+                b.get("text", "") for b in content if isinstance(b, dict)
+            )
+        try:
+            return len(RagService._get_encoder().encode(str(content)))
+        except Exception:
+            return 0
+
+    @staticmethod
+    @lru_cache(maxsize=1)
+    def _get_encoder():
+        """tiktoken 编码器单例,避免每次估算都重新加载。"""
+        import tiktoken
+
+        return tiktoken.get_encoding("cl100k_base")
 
     def _build_graph(self):
         def retrieve(state: RagState) -> dict:
