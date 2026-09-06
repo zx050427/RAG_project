@@ -1,4 +1,4 @@
-"""FastAPI 应用:生产级 RAG 智能客服 REST API。
+"""FastAPI 应用:SupportBrain · Agentic RAG 知识服务 REST API。
 
 启动装配(lifespan):日志 → SQLite(去重表 + LangGraph 检查点)→ Chroma
 → 模型单例 → RagService / KnowledgeService 挂 app.state。
@@ -32,13 +32,17 @@ from app.history import (
 from app.knowledge import (
     KnowledgeService,
     UnsupportedFileTypeError,
+    build_parent_resolver,
     build_splitter,
 )
 from app.llm import get_chat_model, get_embeddings
 from app.logging_setup import setup_logging
 from app.monitoring import monitoring_service, monitor_performance
+from app.quality import QualityChecker
+from app.query_rewrite import QueryRewriter
 from app.rag import RagService
-from app.retrieval import build_hybrid_retriever
+from app.retrieval import ParentAwareRetriever, build_hybrid_retriever
+from app.tools import build_tools
 from app.schemas import (
     ChatRequest,
     ChatResponse,
@@ -80,28 +84,63 @@ async def lifespan(app: FastAPI):
         app.state.vector_store = build_vector_store(s, get_embeddings())
         app.state.monitoring_service = monitoring_service
         monitoring_service.load(s.data_dir / "metrics.json")
+        parent_resolver = build_parent_resolver(app.state.session_factory)
         retriever = (
             build_hybrid_retriever(
                 app.state.vector_store,
                 vector_k=s.similarity_top_k,
                 bm25_k=s.bm25_top_k,
+                vector_weight=s.rrf_vector_weight,
+                bm25_weight=s.rrf_bm25_weight,
+                parent_resolver=parent_resolver,
             )
             if s.hybrid_search_enabled
-            else get_retriever(app.state.vector_store, s.similarity_top_k)
+            else ParentAwareRetriever(
+                get_retriever(app.state.vector_store, s.similarity_top_k),
+                parent_resolver,
+            )
+        )
+        query_rewriter = QueryRewriter(
+            get_chat_model(),
+            enabled=s.query_rewrite_enabled,
+            timeout=s.query_rewrite_timeout,
+            failure_threshold=s.query_rewrite_failure_threshold,
+            cooldown=s.query_rewrite_cooldown,
+        )
+        quality_checker = QualityChecker(
+            get_chat_model(),
+            enabled=s.quality_check_enabled,
+            timeout=s.quality_check_timeout,
         )
         app.state.rag_service = RagService(
             get_chat_model(),
             retriever,
             app.state.checkpointer,
             monitoring_service,
+            query_rewriter,
+            quality_checker,
+            s.quality_max_retries,
+            s.fallback_answer,
+            build_tools(),
+            s.tool_loop_max_iterations,
+            s.tool_fallback_answer,
         )
         app.state.knowledge_service = KnowledgeService(
             app.state.vector_store,
-            build_splitter(s.chunk_size, s.chunk_overlap, s.separators),
+            build_splitter(
+                s.child_chunk_size,
+                s.child_chunk_overlap,
+                s.separators,
+            ),
             app.state.session_factory,
             s.max_split_chars,
             monitoring=monitoring_service,
             retriever=retriever if s.hybrid_search_enabled else None,
+            parent_splitter=build_splitter(
+                s.parent_chunk_size,
+                s.parent_chunk_overlap,
+                s.separators,
+            ),
         )
         app.state.knowledge_service.refresh_monitoring_stats()
     yield
@@ -251,9 +290,9 @@ body {
 """
 
 app = FastAPI(
-    title="RAG 智能客服 API",
+    title="SupportBrain API",
     description=(
-        "基于 **LangChain 1.x + LangGraph** 的检索增强生成(RAG)服务。\n\n"
+        "基于 **LangChain 1.x + LangGraph** 的 Agentic RAG 知识服务中台。\n\n"
         "- 大模型:`deepseek-v4-flash`(DeepSeek OpenAI 兼容端点)\n"
         "- 向量库:Chroma + `text-embedding-v4`\n"
         "- 检索:向量检索 + BM25 关键词混合检索\n"
@@ -440,10 +479,10 @@ async def chat_stream(req: ChatRequest, request: Request) -> StreamingResponse:
         start_time = time.perf_counter()
         success = True
         try:
-            async for chunk in request.app.state.rag_service.astream_answer(
+            async for event in request.app.state.rag_service.astream_tool_events(
                 req.question, req.session_id
             ):
-                yield _sse({"event": "token", "data": chunk})
+                yield _sse(event)
             sources = await request.app.state.rag_service.aget_sources(
                 req.session_id
             )

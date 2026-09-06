@@ -1,4 +1,4 @@
-# RAG智能客服 - Docker镜像
+# SupportBrain · Agentic RAG 知识服务中台 - Docker 镜像
 # 多阶段构建，优化镜像大小和构建速度
 FROM python:3.11-slim as builder
 

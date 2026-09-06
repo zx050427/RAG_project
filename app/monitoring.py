@@ -51,6 +51,16 @@ class Metrics:
     stream_count: int = 0
     stream_failed: int = 0
 
+    # 检索质检 / 自检循环统计
+    quality_check_count: int = 0
+    quality_insufficient_count: int = 0
+    quality_retry_count: int = 0
+    quality_fallback_count: int = 0
+
+    # 工具调用统计
+    tool_call_count: int = 0
+    avg_tool_call_time: float = 0.0
+
     # 知识库统计
     document_count: int = 0
     chunk_count: int = 0
@@ -180,6 +190,31 @@ class MonitoringService:
             times = self._operation_times["chat_stream_total"]
             self._append_capped(times, stream_time)
 
+    def record_quality_check(self, sufficient: bool) -> None:
+        """记录一次检索质检。"""
+        with self._lock:
+            self._metrics.quality_check_count += 1
+            if not sufficient:
+                self._metrics.quality_insufficient_count += 1
+
+    def record_quality_retry(self) -> None:
+        """记录一次因资料不足触发的重写-重检索循环。"""
+        with self._lock:
+            self._metrics.quality_retry_count += 1
+
+    def record_quality_fallback(self) -> None:
+        """记录一次最终兜底回答。"""
+        with self._lock:
+            self._metrics.quality_fallback_count += 1
+
+    def record_tool_call(self, call_time: float) -> None:
+        """记录一次工具调用及其耗时。"""
+        with self._lock:
+            self._metrics.tool_call_count += 1
+            times = self._operation_times["tool_call"]
+            self._append_capped(times, call_time)
+            self._metrics.avg_tool_call_time = sum(times) / len(times)
+
     def update_knowledge_stats(self, doc_count: int, chunk_count: int) -> None:
         """更新知识库统计。"""
         with self._lock:
@@ -239,6 +274,26 @@ class MonitoringService:
                     "count": m.stream_count,
                     "failed": m.stream_failed,
                 },
+                "quality": {
+                    "checks": m.quality_check_count,
+                    "insufficient": m.quality_insufficient_count,
+                    "retries": m.quality_retry_count,
+                    "fallbacks": m.quality_fallback_count,
+                    "retry_rate": (
+                        m.quality_retry_count / m.quality_check_count
+                        if m.quality_check_count > 0
+                        else 0
+                    ),
+                    "fallback_rate": (
+                        m.quality_fallback_count / m.quality_check_count
+                        if m.quality_check_count > 0
+                        else 0
+                    ),
+                },
+                "tools": {
+                    "count": m.tool_call_count,
+                    "avg_time": m.avg_tool_call_time,
+                },
                 "knowledge_base": {
                     "documents": m.document_count,
                     "chunks": m.chunk_count,
@@ -275,6 +330,12 @@ class MonitoringService:
                 f"rag_llm_total_tokens {m.total_tokens}",
                 f"rag_stream_count {m.stream_count}",
                 f"rag_stream_failed {m.stream_failed}",
+                f"rag_quality_check_count {m.quality_check_count}",
+                f"rag_quality_insufficient_count {m.quality_insufficient_count}",
+                f"rag_quality_retry_count {m.quality_retry_count}",
+                f"rag_quality_fallback_count {m.quality_fallback_count}",
+                f"rag_tool_call_count {m.tool_call_count}",
+                f"rag_tool_call_avg_seconds {m.avg_tool_call_time:.6f}",
                 f"rag_document_count {m.document_count}",
                 f"rag_chunk_count {m.chunk_count}",
             ]

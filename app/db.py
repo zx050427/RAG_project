@@ -8,7 +8,7 @@
 from datetime import datetime
 from pathlib import Path
 
-from sqlalchemy import String, create_engine
+from sqlalchemy import String, Text, create_engine
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import (
     DeclarativeBase,
@@ -33,6 +33,21 @@ class DocumentHash(Base):
     filename: Mapped[str] = mapped_column(String(255))
     chunk_count: Mapped[int] = mapped_column(default=0)
     created_at: Mapped[datetime] = mapped_column(default=datetime.now)
+
+
+class ParentChunk(Base):
+    """父块表:只保存完整父块文本,不参与向量化。
+
+    子块(向量库中的索引块)通过 metadata.parent_chunk_id 关联到这里,
+    检索命中子块后再取回完整父块喂给 LLM。
+    """
+
+    __tablename__ = "parent_chunks"
+
+    id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    sha256: Mapped[str] = mapped_column(String(64), index=True)
+    source: Mapped[str] = mapped_column(String(255))
+    content: Mapped[str] = mapped_column(Text)
 
 
 def create_db_engine(sqlite_path: Path) -> Engine:

@@ -3,8 +3,10 @@ __pycache__/
 .pytest_cache/
 .pytest_tmp/
 .idea/
+.vscode/
 .env
 data/
 logs/
+eval/report.json
 .venv/
 *.egg-info/

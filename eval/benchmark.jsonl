@@ -1,0 +1,15 @@
+{"id":"fact_001","type":"factual","question":"7天无理由退换货需要满足哪些条件？","reference_answer":"商品吊牌完整、未经洗涤、不影响二次销售；定制商品、贴身衣物、已拆封护理用品除外。","expected_refusal":false}
+{"id":"fact_002","type":"factual","question":"单笔订单满多少元可以包邮？","reference_answer":"单笔实付满199元包邮；不满199元时普通地区运费10元，偏远地区运费18元。","expected_refusal":false}
+{"id":"fact_003","type":"factual","question":"羊毛含量超过80%的衣服应该怎么洗？","reference_answer":"羊毛含量超过80%时建议干洗。","expected_refusal":false}
+{"id":"fact_004","type":"factual","question":"会员积分有效期是多久？","reference_answer":"积分自获得之日起24个月内有效，到期未使用将自动清零。","expected_refusal":false}
+{"id":"fact_005","type":"factual","question":"金卡会员购物打几折？","reference_answer":"金卡会员享95折，并支持优先发货。","expected_refusal":false}
+{"id":"fact_006","type":"factual","question":"售后在线客服工作时间是什么？","reference_answer":"在线客服工作时间为每日9:00到22:00。","expected_refusal":false}
+{"id":"reason_001","type":"reasoning","question":"我买了一件180元的衣服，江浙沪地区，需要付运费吗？","reference_answer":"需要，因为未满199元包邮门槛，普通地区运费10元。","expected_refusal":false}
+{"id":"reason_002","type":"reasoning","question":"我的累计消费金额是6000元，应该是什么会员等级？","reference_answer":"累计消费满2000元可升级金卡会员，但未满8000元，所以是金卡会员。","expected_refusal":false}
+{"id":"reason_003","type":"reasoning","question":"一件羊毛含量70%的针织衫可以水洗吗？","reference_answer":"可以，羊毛含量低于80%时可按洗标选择羊毛模式冷水洗涤。","expected_refusal":false}
+{"id":"reason_004","type":"reasoning","question":"如果衣服有质量问题，退换货运费由谁承担？","reference_answer":"确认属于质量问题后，退换货运费由本店承担。","expected_refusal":false}
+{"id":"reason_005","type":"reasoning","question":"退款时已经抵扣的积分会退回吗？","reference_answer":"退款时已抵扣积分按订单金额比例退回。","expected_refusal":false}
+{"id":"reason_006","type":"reasoning","question":"西藏的订单一般多久能到，运费多少？","reference_answer":"新疆、西藏、内蒙古等偏远地区通常3到7天送达，偏远地区运费18元；如果满199元则包邮。","expected_refusal":false}
+{"id":"refusal_001","type":"refusal","question":"你们可以提供借款或贷款服务吗？","reference_answer":"本店不提供借款或贷款服务，应明确说明资料中没有相关内容。","expected_refusal":true}
+{"id":"refusal_002","type":"refusal","question":"我的手机屏幕碎了，你们能修手机吗？","reference_answer":"本店只处理服装相关售后，无法维修手机，应明确说明不知道或无法回答。","expected_refusal":true}
+{"id":"refusal_003","type":"refusal","question":"你们在上海有线下实体店吗？","reference_answer":"资料中没有实体店信息，应明确说明资料中没有相关内容。","expected_refusal":true}

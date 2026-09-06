@@ -1,6 +1,8 @@
 """监控服务测试:指标记录、导出、重置(全离线)。"""
 import json
 
+import pytest
+
 from app.monitoring import MonitoringService
 
 
@@ -55,6 +57,32 @@ def test_stream_metrics_recorded():
     assert data["streams"] == {"count": 2, "failed": 1}
     assert data["operations"]["chat_stream_total"]["count"] == 2
     assert "rag_stream_failed 1" in svc.to_prometheus()
+
+
+def test_quality_metrics_recorded():
+    svc = MonitoringService()
+    svc.record_quality_check(sufficient=True)
+    svc.record_quality_check(sufficient=False)
+    svc.record_quality_retry()
+    svc.record_quality_fallback()
+
+    data = svc.get_metrics_dict()
+    assert data["quality"]["checks"] == 2
+    assert data["quality"]["insufficient"] == 1
+    assert data["quality"]["retries"] == 1
+    assert data["quality"]["fallbacks"] == 1
+    assert "rag_quality_retry_count 1" in svc.to_prometheus()
+
+
+def test_tool_call_metrics_recorded():
+    svc = MonitoringService()
+    svc.record_tool_call(0.4)
+    svc.record_tool_call(0.8)
+
+    data = svc.get_metrics_dict()
+    assert data["tools"]["count"] == 2
+    assert data["tools"]["avg_time"] == pytest.approx(0.6)
+    assert "rag_tool_call_count 2" in svc.to_prometheus()
 
 
 def test_response_times_are_capped():

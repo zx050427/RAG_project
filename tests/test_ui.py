@@ -88,3 +88,21 @@ def test_parse_sse_sources_out():
     tokens = list(parse(_FakeResponse(lines), sources_out=srcs))
     assert tokens == ["答"]
     assert srcs == ["洗涤养护.txt", "颜色推荐.txt"]
+
+
+def test_parse_sse_tool_events():
+    parse = _load_sse_parser()
+    lines = [
+        'data: {"event": "tool_start", "tool": "calculator", "message": "正在调用 calculator..."}',
+        'data: {"event": "tool_result", "tool": "calculator", "message": "calculator 返回结果：5"}',
+        'data: {"event": "token", "data": "答案"}',
+        'data: {"event": "done", "sources": []}',
+    ]
+    tool_events = []
+    tokens = list(parse(_FakeResponse(lines), tool_events_out=tool_events))
+
+    assert tokens == ["", "", "答案"]
+    assert [event["event"] for event in tool_events] == [
+        "tool_start",
+        "tool_result",
+    ]

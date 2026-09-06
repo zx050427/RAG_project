@@ -29,7 +29,11 @@ if settings.api_key:  # 后端启用 X-API-Key 校验时自动携带
 # 注意 httpx 0.28 要求:要么给默认值,要么四个参数(connect/read/write/pool)齐全
 STREAM_TIMEOUT = httpx.Timeout(10.0, read=None)
 
-st.set_page_config(page_title="RAG 智能客服", page_icon="🤖", layout="wide")
+st.set_page_config(
+    page_title="SupportBrain · Agentic RAG 知识助手",
+    page_icon="🤖",
+    layout="wide",
+)
 
 
 # ================= 自定义样式 =================
@@ -190,7 +194,11 @@ def _normalize_role(role: str) -> str:
 
 
 # ================= 工具函数 =================
-def _parse_sse(resp, sources_out: list | None = None):
+def _parse_sse(
+    resp,
+    sources_out: list | None = None,
+    tool_events_out: list | None = None,
+):
     """解析 SSE 响应流,逐块产出 token 文本;error 事件直接抛出。
 
     :param sources_out: 若传入列表,遇到 done 事件时会把 sources 写入其中
@@ -202,6 +210,10 @@ def _parse_sse(resp, sources_out: list | None = None):
         event = payload.get("event")
         if event == "token":
             yield payload.get("data", "")
+        elif event in ("tool_start", "tool_result"):
+            if tool_events_out is not None:
+                tool_events_out.append(payload)
+            yield ""
         elif event == "done":
             if sources_out is not None:
                 sources_out.extend(payload.get("sources", []))
@@ -223,10 +235,10 @@ def _api_health() -> tuple[bool, int]:
 
 # ================= 侧边栏 =================
 with st.sidebar:
-    st.markdown("## 🤖 RAG 智能客服")
+    st.markdown("## 🤖 SupportBrain")
     page = st.radio(
         "功能导航",
-        ["智能客服", "知识库管理", "性能监控"],
+        ["知识助手", "知识库管理", "性能监控"],
         label_visibility="collapsed",
     )
 
@@ -352,9 +364,9 @@ with st.sidebar:
     st.caption(f"后端服务: {API_BASE}")
 
 
-# ================= 智能客服页 =================
-if page == "智能客服":
-    st.title("智能客服")
+# ================= 知识助手页 =================
+if page == "知识助手":
+    st.title("知识助手")
     st.caption("基于本地知识库的 RAG 智能问答助手")
 
     if "message" not in st.session_state:
@@ -362,7 +374,6 @@ if page == "智能客服":
             {"role": "assistant", "content": "你好,有什么可以帮助你的吗?"}
         ]
 
-    # 输出历史消息
     if not st.session_state["message"]:
         st.markdown(
             '<div class="empty-chat">当前会话暂无消息，输入问题开始对话吧</div>',
@@ -374,29 +385,22 @@ if page == "智能客服":
         with st.chat_message(display_role, avatar=avatar):
             st.markdown(message.get("content", ""))
 
-    with st.form("chat_form", clear_on_submit=True):
-        input_col, send_col = st.columns([5, 1])
-        prompt = input_col.text_input(
-            "输入问题",
-            placeholder="请输入你的问题…",
-            label_visibility="collapsed",
-        )
-        submitted = send_col.form_submit_button("发送", use_container_width=True)
-
-    if submitted and prompt:
-        if not session_id:
-            st.error("请先在左侧输入会话ID")
-            st.stop()
-
+    prompt = st.chat_input("请输入你的问题…")
+    if prompt and session_id:
         st.session_state["message"].append({"role": "user", "content": prompt})
         st.chat_message("user", avatar="👤").write(prompt)
 
         ai_res_list = []
         sources_list = []
+        tool_events_list = []
         stream_error_text = None
 
         def capture(generator):
             for chunk in generator:
+                if tool_events_list:
+                    tool_status_placeholder.markdown(
+                        f"🛠️ {tool_events_list[-1].get('message', '')}"
+                    )
                 ai_res_list.append(chunk)
                 yield chunk
 
@@ -416,8 +420,15 @@ if page == "智能客服":
                         st.error(stream_error_text)
                     else:
                         with st.chat_message("assistant", avatar="🤖"):
+                            tool_status_placeholder = st.empty()
                             st.write_stream(
-                                capture(_parse_sse(resp, sources_out=sources_list))
+                                capture(
+                                    _parse_sse(
+                                        resp,
+                                        sources_out=sources_list,
+                                        tool_events_out=tool_events_list,
+                                    )
+                                )
                             )
             except Exception as e:
                 stream_error_text = f"连接后端失败,请确认 API 已启动: {e}"
@@ -433,12 +444,14 @@ if page == "智能客服":
                 {"role": "assistant", "content": f"⚠️ {stream_error_text}"}
             )
 
-        # 显示引用来源
         if sources_list:
             tags = "".join(
-                f'<span class="source-tag">📎 {s}</span>' for s in sources_list
+                f'<span class="source-tag">📎 {s}</span>'
+                for s in sources_list
             )
             st.markdown(tags, unsafe_allow_html=True)
+    elif prompt:
+        st.error("请先在左侧输入会话ID")
 
 
 # ================= 知识库管理页 =================
@@ -558,6 +571,7 @@ if page == "性能监控":
         vector_search = data.get("vector_search", {})
         llm_calls = data.get("llm_calls", {})
         streams = data.get("streams", {})
+        tools = data.get("tools", {})
         knowledge_base = data.get("knowledge_base", {})
 
         col1, col2, col3, col4 = st.columns(4)
@@ -575,6 +589,13 @@ if page == "性能监控":
         col1, col2 = st.columns(2)
         col1.metric("流式调用", streams.get("count", 0))
         col2.metric("流式失败", streams.get("failed", 0))
+
+        col1, col2 = st.columns(2)
+        col1.metric("工具调用", tools.get("count", 0))
+        col2.metric(
+            "平均工具耗时",
+            f"{tools.get('avg_time', 0) * 1000:.1f} ms",
+        )
 
         col1, col2 = st.columns(2)
         col1.metric("文档数", knowledge_base.get("documents", 0))

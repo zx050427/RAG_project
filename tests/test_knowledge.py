@@ -10,6 +10,7 @@ from app.knowledge import (
     build_splitter,
     extract_text,
 )
+from app.db import ParentChunk
 
 
 @pytest.fixture
@@ -112,3 +113,58 @@ def test_delete_document(knowledge_service, vector_store):
 
 def test_delete_document_missing(knowledge_service):
     assert knowledge_service.delete_document("不存在的指纹") is False
+
+
+def test_parent_child_ingest_stores_parent_and_indexes_child(
+    tmp_settings, vector_store, session_factory
+):
+    service = KnowledgeService(
+        vector_store=vector_store,
+        splitter=build_splitter(
+            tmp_settings.child_chunk_size,
+            tmp_settings.child_chunk_overlap,
+            tmp_settings.separators,
+        ),
+        session_factory=session_factory,
+        max_split_chars=tmp_settings.max_split_chars,
+        parent_splitter=build_splitter(
+            tmp_settings.parent_chunk_size,
+            tmp_settings.parent_chunk_overlap,
+            tmp_settings.separators,
+        ),
+    )
+    text = "这是完整的父块条款，用来验证父块回溯。"
+
+    result = asyncio.run(service.ingest("条款.txt", text.encode("utf-8")))
+
+    assert result.status == "created"
+    assert result.chunk_count == 1
+    assert vector_store._collection.count() == 1
+
+    with session_factory() as session:
+        parent = session.get(ParentChunk, f"{result.sha256}-p0")
+        assert parent is not None
+        assert parent.content == text
+        child_data = vector_store._collection.get(include=["metadatas"])
+        assert child_data["metadatas"][0]["parent_chunk_id"] == parent.id
+
+
+def test_parent_child_long_text_creates_multiple_children(
+    tmp_settings, vector_store, session_factory
+):
+    service = KnowledgeService(
+        vector_store=vector_store,
+        splitter=build_splitter(12, 0, ["\n", "。", " "]),
+        session_factory=session_factory,
+        max_split_chars=tmp_settings.max_split_chars,
+        parent_splitter=build_splitter(80, 0, ["\n", "。", " "]),
+    )
+    text = "第一条款完整内容。" * 8
+
+    result = asyncio.run(service.ingest("长条款.txt", text.encode("utf-8")))
+
+    assert result.status == "created"
+    assert result.chunk_count > 1
+    assert vector_store._collection.count() == result.chunk_count
+    with session_factory() as session:
+        assert session.query(ParentChunk).count() >= 1
